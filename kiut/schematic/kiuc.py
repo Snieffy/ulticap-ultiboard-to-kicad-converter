@@ -81,6 +81,24 @@ def _apply_text_font(choice: str) -> None:
     if installed is None:
         _out(f'NOTE: whether {get_text_font()} is installed was not checked: where it is not, '
              f'KiCad shows another font.')
+    note = _pin_font_note()
+    if note:
+        _out(note)
+
+
+def _pin_font_note() -> str:
+    """The note on KiCad 9's pin texts, for a font other than KiCad's own:
+    KiCad 9 ignores the font written for pin names and numbers (it keeps
+    only their size, and drops the font when saving) and draws them in its
+    Default Font, an application setting. The font is still written, so a
+    KiCad that honours it needs no new conversion. '' for KiCad's font."""
+    font = get_text_font()
+    if font == KICAD_FONT:
+        return ''
+    return (f'NOTE: KiCad 9 draws pin names and numbers in its Default Font, not in {font}. '
+            f'To show them in {font}: Preferences -> Preferences -> Schematic Editor -> '
+            f'Display Options -> Default font. It is a setting of KiCad itself, so it applies '
+            f'to every schematic you open.')
 
 
 def _out(text='', file=None):
@@ -301,6 +319,8 @@ class SchematicJob(Job):
         set_label_keep_alignment(self.args.label_keep_alignment)
         _apply_text_font(self.args.font)
         preamble = ((f'Text font: {get_text_font()}', 'info'),)
+        if _pin_font_note():
+            preamble += ((_pin_font_note(), 'info'),)
         # A library of the same name already in the folder (KIUT's Symbols folder, shared by every
         # library converted there): where it came from, before the replace question.
         from kiut.schematic.kiuc_writer import sym_lib_source

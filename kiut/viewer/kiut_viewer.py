@@ -48,7 +48,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from kiut.schematic.kiuc_model import (
     Sheet, Component,
@@ -71,7 +71,7 @@ from kiut.schematic.kiuc_ascii import (
 from kiut.schematic import kiuc_binary_semantic as _ks
 from kiut.schematic.kiuc_writer import (
     _build_subsheet_map, _find_root_sheet, _subsheet_key, _sheet_stem,
-    _ellipse_or_pie_points, _is_field_tag, _drop_import_copies,
+    _ellipse_or_pie_points, _is_field_tag, _drop_import_copies, paper_for_sheet,
 )
 
 
@@ -431,7 +431,10 @@ _ZOOM_OUT_MARGIN_PX     = 40     # margin used when fitting content for min zoom
 _ZOOM_MAX_GRID_UNITS    = 10     # max zoom: this many grid units span the viewport width
 _GRID_FALLBACK_MIN      = 5      # below this, sheet.grid is considered unset/bogus
 _GRID_FALLBACK_DEFAULT  = 25     # ...and this value is used instead
-_TEXT_SCALE_DEFAULT     = 1.10   # world-unit-size -> pixel font-size multiplier
+_TEXT_SCALE_DEFAULT     = 1.10   # world-unit-size -> pixel font-size multiplier: Ulticap
+                                 # Stroke's cap height then matches the former ISOCTEUR
+                                 # rendering within 2 % (0.694 vs 0.710 x size); 0.914
+                                 # would match Ulticap's measured 20/35 advance exactly
 _TEXT_REF_PX            = 100    # font pixel size text is laid out at, then scaled
                                  # to its true size (SchCanvas._text_font)
 _MIN_SVG_FONT_SIZE      = 4      # floor for SVG font-size attribute (world-unit domain, not px)
@@ -477,23 +480,83 @@ _NOT_FITTED_OPACITY = 0.4       # a part left out of the shown schematic variant
 _NON_PART_SYMBOL_NAMES = {
     'TITLE',
 }
-_TEXT_FONT_FAMILY       = 'ISOCTEUR'  # Ulticap V4.91's DOS font is closely matched by
-                                 # this ISO 3098/DIN 6776 engineering-lettering font,
-                                 # used for actual glyph rendering only — box POSITIONING
-                                 # below is governed by Ulticap's own measured convention,
-                                 # independent of whichever font renders the glyphs.
-                                 # Qt/browsers silently substitute a fallback if it isn't
-                                 # installed, so a missing font won't crash — but visual
-                                 # fidelity (not positioning) depends on it being present.
-# Shown once at start when ISOCTEUR is missing (_run_qt), as Qt's silent
-# substitution would otherwise leave the different look unexplained.
+_TEXT_FONT_FAMILY       = 'Ulticap Stroke'  # built from Ulticap's own screen font
+                                 # (KIUT's fonts/UlticapStroke-Regular.ttf), used for
+                                 # actual glyph rendering only -- box POSITIONING below
+                                 # is governed by Ulticap's own measured convention.
+                                 # The viewer loads it from fonts/ itself
+                                 # (_ensure_text_font), so it need not be installed.
+_TEXT_FONT_FILE = Path(__file__).resolve().parents[2] / 'fonts' / 'UlticapStroke-Regular.ttf'
+# Shown once at start when the font can be neither found installed nor loaded
+# from fonts/ (_run_qt), as Qt's silent substitution would otherwise leave
+# the different look unexplained.
 _FONT_MISSING_TEXT = (
-    'The viewer draws texts in ISOCTEUR, an engineering-lettering font that '
-    "closely matches Ulticap's own DOS lettering. ISOCTEUR is not installed "
-    'on this computer, so another font is used: texts look different and can '
-    'sit slightly off where they are aligned right or centred.\n\n'
-    'Install ISOCTEUR for the closest text rendering (see Fonts in KIUT\'s '
-    'README). The KiCad output does not depend on it.')
+    "The viewer draws texts in Ulticap Stroke, made from Ulticap's own screen "
+    "font. It could not be loaded from KIUT's fonts folder "
+    "(fonts/UlticapStroke-Regular.ttf) and is not installed on this computer, "
+    'so another font is used: texts look different and can sit slightly off '
+    "where they are aligned right or centred.\n\n"
+    "Restore the fonts folder from KIUT's release, or install the font. "
+    'The KiCad output does not depend on it.')
+
+_text_font_state: dict = {}     # 'ok': font usable, 'cap': cap ratio, 'b64': file
+
+
+def _ensure_text_font() -> bool:
+    """Make _TEXT_FONT_FAMILY available to Qt: the copy in KIUT's fonts/
+    is registered for this run (QFontDatabase.addApplicationFont), so the
+    font need not be installed; an installed copy also serves. Needs a
+    QGuiApplication. True when the family is usable. Done once."""
+    if 'ok' in _text_font_state:
+        return _text_font_state['ok']
+    from PySide6.QtGui import QFontDatabase
+    ok = False
+    if _TEXT_FONT_FILE.is_file():
+        fid = QFontDatabase.addApplicationFont(str(_TEXT_FONT_FILE))
+        ok = fid != -1 and _TEXT_FONT_FAMILY in QFontDatabase.applicationFontFamilies(fid)
+    if not ok:
+        ok = _TEXT_FONT_FAMILY.lower() in {f.lower() for f in QFontDatabase.families()}
+    _text_font_state['ok'] = ok
+    return ok
+
+
+def _font_cap_ratio() -> float:
+    """Cap height of the text font per unit of font pixel size: the inked
+    height of 'H' above the baseline. Used in place of QFontMetrics.capHeight,
+    which reads the font's declared OS/2 value -- for Ulticap Stroke 0.68 em
+    against 0.631 em of ink -- so top- and centre-aligned texts and overlines
+    sit where the glyphs really are. Measured once."""
+    r = _text_font_state.get('cap')
+    if r is None:
+        from PySide6.QtGui import QFont, QFontMetricsF
+        _ensure_text_font()
+        px = 1000                    # large: whole-pixel rounding negligible
+        f = QFont(_TEXT_FONT_FAMILY)
+        f.setPixelSize(px)
+        fm = QFontMetricsF(f)
+        r = -fm.tightBoundingRect('H').top() / px
+        if r <= 0:
+            r = fm.capHeight() / px
+        _text_font_state['cap'] = r
+    return r
+
+
+def _svg_font_face() -> str:
+    """An SVG <style> embedding the text font (base64 TTF), so an exported
+    SVG shows Ulticap Stroke in any browser, installed or not. Empty when
+    the font file is missing."""
+    b64 = _text_font_state.get('b64')
+    if b64 is None:
+        import base64
+        try:
+            b64 = base64.b64encode(_TEXT_FONT_FILE.read_bytes()).decode('ascii')
+        except OSError:
+            b64 = ''
+        _text_font_state['b64'] = b64
+    if not b64:
+        return ''
+    return ('<style type="text/css">@font-face{font-family:"' + _TEXT_FONT_FAMILY +
+            '";src:url(data:font/ttf;base64,' + b64 + ') format("truetype");}</style>')
 
 # Ulticap's own virtual-bounding-box model, measured directly from the DOS
 # program at its highest zoom level (all units are Ulticap native units,
@@ -506,6 +569,84 @@ _FONT_MISSING_TEXT = (
 _PDF_PAGE_MARGIN_MM     = 2      # margin (mm) between the schematic border rectangle
                                  # and the PDF page edge, on all page sizes — PDF
                                  # viewers add their own printer margin on top
+
+# PDF export "Fit to": ISO A sizes (portrait width x height, mm). The page
+# turns landscape for a sheet wider than tall, as the A4 fit always did.
+_PAPER_SIZES_MM = {
+    'A0': (841, 1189), 'A1': (594, 841), 'A2': (420, 594),
+    'A3': (297, 420),  'A4': (210, 297), 'A5': (148, 210),
+}
+_FIT_CHOICES = tuple(_PAPER_SIZES_MM)        # largest first, as listed
+_FIT_SHRINK_WARN = 0.6   # below this scale the Fit-to hint warns the sheet is
+                         # reduced too far (texts become hard to read)
+
+
+def _export_border_units(sheet: Sheet):
+    """The border rectangle every export draws (tight bounds + gap), in
+    Ulticap units, or the sheet's own extent for an empty sheet."""
+    tb = _tight_bounds_with_gap(sheet, _TIGHT_BOUNDS_GAP_UNITS)
+    return tb if tb else (sheet.xmin, sheet.ymin, sheet.xmax, sheet.ymax)
+
+
+def _fit_scale(w_u: float, h_u: float, paper: str) -> float:
+    """Scale at which a w_u x h_u (Ulticap units) border rectangle fills the
+    printable area of paper (A0-A5) inside the PDF page margin, in the
+    orientation the export picks (landscape when wider than tall)."""
+    pw, ph = _PAPER_SIZES_MM[paper]
+    if w_u > h_u:
+        pw, ph = ph, pw
+    pw -= 2 * _PDF_PAGE_MARGIN_MM;  ph -= 2 * _PDF_PAGE_MARGIN_MM
+    w_mm, h_mm = max(w_u, 1) * MM_PER_UNIT, max(h_u, 1) * MM_PER_UNIT
+    return min(pw / w_mm, ph / h_mm)
+
+
+def _smallest_text_size(sheet: Sheet) -> Optional[float]:
+    """The smallest Ulticap text size among the texts an export shows: free
+    texts, visible annotations and visible symbol texts. None: no text."""
+    sizes = [lb.size for lb in sheet.labels if lb.text]
+    sizes += [a.size for a in sheet.annotations if a.text and a.visibility & 128]
+    for comp in sheet.components:
+        sym = sheet.symbols.get(comp.symbol_name)
+        if sym is None:
+            continue
+        for _t, val, *_rest, size, _c, vis in _comp_attr_entries(
+                comp, sym, True, True, is_pwr_symbol(sym)):
+            if val and vis & 128:
+                sizes.append(size)
+    sizes = [z for z in sizes if z and z > 0]
+    return min(sizes) if sizes else None
+
+
+def _fit_hint(sheet: Sheet, choice: Optional[str], cap_per_size: float):
+    """(text, is_warning) for the PDF export dialog's Fit-to selection:
+    choice None is natural size, else a key of _PAPER_SIZES_MM.
+    cap_per_size: drawn cap height per unit of Ulticap text size, so the
+    smallest text's printed height can be given in mm. A warning when the
+    sheet is reduced below _FIT_SHRINK_WARN, or enlarged on a paper bigger
+    than the smallest one it already fits at natural size."""
+    x0, y0, x1, y1 = _export_border_units(sheet)
+    w_u, h_u = x1 - x0, y1 - y0
+    smallest = _smallest_text_size(sheet)
+
+    def _text_mm(scale):
+        return smallest * cap_per_size * MM_PER_UNIT * scale if smallest else None
+
+    if choice is None:
+        msg = f'{w_u * MM_PER_UNIT:.0f} \u00d7 {h_u * MM_PER_UNIT:.0f} mm'
+        t = _text_mm(1.0)
+        return (msg + (f', smallest text {t:.1f} mm' if t else ''), False)
+    scale = _fit_scale(w_u, h_u, choice)
+    fits = [p for p in _FIT_CHOICES if _fit_scale(w_u, h_u, p) >= 1.0]
+    best = fits[-1] if fits else None          # smallest paper at >= 100 %
+    t = _text_mm(scale)
+    t_txt = f', smallest text {t:.1f} mm' if t else ''
+    if scale < _FIT_SHRINK_WARN:
+        tip = (f'{best} fits at natural size' if best
+               else f'even A0 needs {_fit_scale(w_u, h_u, "A0") * 100:.0f} %')
+        return (f'Reduced to {scale * 100:.0f} %{t_txt} \u2014 {tip}', True)
+    if scale > 1.0 and best and _FIT_CHOICES.index(best) > _FIT_CHOICES.index(choice):
+        return (f'Enlarged {scale:.1f}\u00d7 \u2014 {best} already fits at natural size', True)
+    return (f'Scale {scale * 100:.0f} %{t_txt}', False)
 
 # Dash patterns shared by the SVG and Qt renderers for UserLine/Polyline/Circle-arc
 # linetypes. Each object type encodes the same three visual styles under different
@@ -1304,14 +1445,13 @@ def _render_svg(sheet: Sheet, vis: dict) -> str:
     # metrics, at export time) rather than the model's fixed per-character
     # advance — see the whole-string rendering notes in
     # ULTICAP_TEXT_MODEL_IMPLEMENTATION.md (and the model's §2/§5).
-    # This means positioning is NOT fully independent of font availability
-    # any more: if the machine that later opens this SVG doesn't have
-    # ISOCTEUR installed and substitutes a different font, the anchor math
-    # (measured here against ISOCTEUR) can drift from the substituted
-    # font's real rendered width, the same way the old fixed-model width
-    # could drift from ISOCTEUR's own natural width. This is accepted as
-    # strictly better than the previous model-only math, which drifted
-    # with _text_scale even when ISOCTEUR *is* available.
+    # This means positioning depends on the font that renders the SVG
+    # being the one measured here. The SVG therefore embeds the text font
+    # (_svg_font_face, a base64 @font-face), so a browser draws exactly
+    # the glyphs measured; a renderer ignoring embedded fonts (Inkscape
+    # uses installed fonts only) falls back to an installed Ulticap Stroke,
+    # or substitutes one, and right/centre anchors can then drift by the
+    # width difference.
     # A small residual offset visible on some right-anchored pins (seen on
     # certain pins of a real multi-pin symbol during testing) was confirmed
     # present in real Ulticap itself at maximum zoom — not a bug in this
@@ -1323,6 +1463,8 @@ def _render_svg(sheet: Sheet, vis: dict) -> str:
     # here, at call time, purely to measure text width for anchor math —
     # not to draw anything (drawing stays pure-Python SVG markup).
     from PySide6.QtGui import QFont as _SvgQFont, QFontMetricsF as _SvgFontMetricsF
+    _ensure_text_font()
+    _svg_cap_ratio = _font_cap_ratio()
     _svg_font_cache: dict = {}
 
     def _svg_fm(fsz: float):
@@ -1450,7 +1592,7 @@ def _render_svg(sheet: Sheet, vis: dict) -> str:
         # dominant-baseline="auto" at this exact computed y avoids relying
         # on 'middle'/'hanging' baseline interpretation, which varies
         # slightly between renderers.
-        cap_u = fm.capHeight()
+        cap_u = _svg_cap_ratio * max(1, round(fsz))   # fm's own pixel size
         box_h_u = top_u + cap_u + bottom_u
         if   valign == 'bottom': box_bottom_y = sy(y)
         elif valign == 'top':    box_bottom_y = sy(y) + box_h_u
@@ -1701,6 +1843,9 @@ def _render_svg(sheet: Sheet, vis: dict) -> str:
         f'width="{canvas_W*MM_PER_UNIT:.2f}mm" height="{canvas_H*MM_PER_UNIT:.2f}mm" '
         f'viewBox="0 0 {canvas_W:.0f} {canvas_H:.0f}">'
     )
+    _face = _svg_font_face()
+    if _face:
+        out.append(_face)
 
     # JS toggle function
     out.append(
@@ -1779,14 +1924,41 @@ def _render_svg(sheet: Sheet, vis: dict) -> str:
     return '\n'.join(out)
 
 
-def _sheet_info_text(sheet: Sheet) -> str:
-    """Multi-line schematic summary shown in a popup (View menu ->
-    Schematic info…) — previously always occupied space in the sidebar."""
-    return (f'Symbols: {len(sheet.symbols)}\n'
-            f'Components: {len(sheet.components)}\n'
-            f'Wires: {len(sheet.wires)}\n'
-            f'Junctions: {len(sheet.junctions)}\n'
-            f'Grid: {sheet.grid} u')
+def _sheet_info_rows(sheet: Sheet, stored_area: bool) -> List[Tuple[str, str]]:
+    """The schematic summary shown by View -> Schematic info…, as
+    (label, value) rows: counts, grid, and three sizes --
+      Drawing area  the sheet size stored in the file: a .SCH/.BLK's bounds
+                    line (stored_area); a .UTSCH stores none, so no row;
+      Content       the border every export draws (_export_border_units),
+                    what the PDF export's Fit to scales;
+      KiCad paper   the paper a conversion gives the sheet
+                    (kiuc_writer.paper_for_sheet, the converter's own rule)."""
+    def _mm(w_u, h_u):
+        return f'{w_u * MM_PER_UNIT:.0f} \u00d7 {h_u * MM_PER_UNIT:.0f} mm'
+    rows = [('Symbols',    str(len(sheet.symbols))),
+            ('Components', str(len(sheet.components))),
+            ('Wires',      str(len(sheet.wires))),
+            ('Junctions',  str(len(sheet.junctions))),
+            ('Grid',       f'{sheet.grid} u')]
+    if stored_area:
+        rows.append(('Drawing area', _mm(sheet.xmax - sheet.xmin, sheet.ymax - sheet.ymin)))
+    x0, y0, x1, y1 = _export_border_units(sheet)
+    rows.append(('Content', _mm(x1 - x0, y1 - y0)))
+    try:
+        _tb, name, pw, ph = paper_for_sheet(sheet)
+        rows.append(('KiCad paper', f'{name or "Custom"} ({pw:.0f} \u00d7 {ph:.0f} mm)'))
+    except Exception:            # a summary line must never stop a sheet from showing
+        pass
+    return rows
+
+
+def _sheet_info_html(rows: List[Tuple[str, str]]) -> str:
+    """The Schematic info rows as a two-column table: labels left-aligned,
+    values right-aligned."""
+    import html
+    cells = ''.join(f'<tr><td>{html.escape(k)}</td><td width="24"></td>'
+                    f'<td align="right">{html.escape(v)}</td></tr>' for k, v in rows)
+    return f'<table cellspacing="0" cellpadding="2">{cells}</table>'
 
 
 def _dominant_layer_colours(sheet: Sheet) -> dict:
@@ -1909,9 +2081,10 @@ _HELP_TEXT = """\
 MOUSE
   Wheel              Zoom, centred on the cursor
   Right/middle drag  Pan
-  Right click        On a symbol, without moving the mouse: the part menu
-                     (the part is selected). Variants (a design with
-                     schematic variants only; greyed out otherwise) opens
+  Right click        On a symbol, without moving the mouse: the part
+                     is selected and, in a .UTSCH, the part menu opens
+                     (a .SCH/.BLK has no entries for it). Variants
+                     (greyed out in a design without variants) opens
                      a small table: Symbol variant | Document variant(s)
                      | Value, the shown variant marked, None for the
                      variants the part is left out of -- with a button
@@ -1977,9 +2150,11 @@ TOOLBAR
                      change the converter's output.
 
 MENUS
-  View → Schematic info…   Symbol/component/wire/junction/grid counts for
-                           the current sheet, in a popup (kept out of the
-                           side pane to save space).
+  View → Schematic info…   Symbol/component/wire/junction counts and grid
+                           of the current sheet, and its sizes: the
+                           drawing area a .SCH/.BLK stores, the content
+                           every export frames, and the KiCad paper a
+                           conversion gives it.
 
 COMPONENTS / SIGNALS panel
   Two tabs below Sheets — click any entry to zoom straight to it.
@@ -2044,18 +2219,16 @@ MARKERS (bottom of the Layers panel)
   identical components side by side.
 
 TEXT FONT
-  The viewer draws every text in ISOCTEUR, an ISO 3098 engineering-
-  lettering font that closely matches Ulticap's own DOS lettering. It is
-  not part of KIUT: install it for the closest rendering (see Fonts in
-  KIUT's README). Without it
-  another font stands in, so texts look different and can sit slightly
-  off where they are aligned right or centred; a message at start says
-  so until "Do not show this message again" is ticked (kiut_viewer.ini). The SVG
-  export names ISOCTEUR too, so it shows best where ISOCTEUR is installed.
-  Three IEC qualifying symbols of the DOS font (codes 219, 221 and 222:
-  ⊓ ≷ ▫) are not in ISOCTEUR and are drawn by whatever font has
-  them. The KiCad output does not depend on the viewer's font -- see the
-  schematic's Font in the KIUT window.
+  The viewer draws every text in Ulticap Stroke, made from Ulticap's own
+  screen font, DOS symbols (codes 219-223: ⊓ ▷ ≷ ▫ ◁) included. It loads
+  the font from KIUT's fonts folder itself, so nothing needs installing.
+  Should that fail and the font not be installed either, another font
+  stands in: texts look different and can sit slightly off where they
+  are aligned right or centred; a message at start says so until "Do not
+  show this message again" is ticked (kiut_viewer.ini). The SVG export
+  embeds the font, so a browser shows it as the viewer does. The KiCad
+  output does not depend on the viewer's font -- see the schematic's
+  Font in the KIUT window.
 """
 
 
@@ -2064,9 +2237,7 @@ TEXT FONT
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Path] = None,
-            initial_key: Optional[str] = None, handoff: Optional[str] = None) -> None:
-    """The viewer's window; handoff: its channel id, listening for the KIUT
-    window's Open in Viewer (the program, not the tests)."""
+            initial_key: Optional[str] = None) -> None:
     from PySide6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QSplitter,
         QVBoxLayout, QHBoxLayout, QScrollArea, QCheckBox, QPushButton,
@@ -2074,6 +2245,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
         QDialog, QPlainTextEdit, QToolBar, QDoubleSpinBox, QSpinBox, QMenu,
         QTreeWidget, QTreeWidgetItem, QProgressDialog, QTabWidget, QLineEdit,
         QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem, QAbstractItemView,
+        QComboBox,
     )
     from PySide6.QtGui import (
         QPainter, QPen, QColor, QFont, QFontMetricsF,
@@ -2081,34 +2253,6 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
         QPdfWriter, QPicture, QCursor, QFontDatabase,
     )
     from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QSize, QMarginsF, QPoint, QRect, QEvent, QObject
-    from PySide6.QtCore import Signal as _Signal
-
-    class _HandoffBridge(QObject):
-        """A file offered by the KIUT window's Open in Viewer (kiut/core/handoff.py),
-        handed from the listening thread to the window's own thread; the reply
-        handed back."""
-        offered = _Signal(object)
-
-        def __init__(self, receive):
-            super().__init__()
-            self._receive = receive
-            self.offered.connect(self._on_offered)     # queued: runs in the window's thread
-
-        def _on_offered(self, box):
-            path, reply, done = box
-            try:
-                reply.append(self._receive(path))
-            except Exception as e:
-                reply.append(f'error: {e}')
-            done.set()
-
-        def handle(self, paths, sender=None):
-            import threading
-            path = paths[0] if paths else None
-            reply, done = [], threading.Event()
-            self.offered.emit((path, reply, done))
-            done.wait(10)
-            return reply[0] if reply else 'error: no answer'
 
     BG   = QColor(_BG_HEX)
     WIRE = QColor(_COL_WIRE)
@@ -2324,7 +2468,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             self.setContextMenuPolicy(Qt.PreventContextMenu)
             self._menu_blocker = _PanContextMenuBlocker(self)
             self.status_cb     = None   # callable(str)
-            self.info_cb       = None   # callable(str) — sidebar schematic summary
+            self.info_cb       = None   # callable(rows) — Schematic info summary
             self.colours_cb    = None   # callable(dict) — dynamic layer colour update
             self.grid_cb       = None   # callable(int) — sync sidebar 'Grid (N u)' label
             self.crosshair_cb  = None   # callable(bool) — sync sidebar checkbox
@@ -2353,7 +2497,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             self._vp   = _VP()
             self._fit_sheet()
             if self.info_cb:
-                self.info_cb(_sheet_info_text(sheet))
+                self.info_cb(_sheet_info_rows(sheet, not getattr(self, 'is_utsch', False)))
             if self.colours_cb:
                 self.colours_cb(_layer_swatch_colours(sheet, self._theme))
             if self.grid_cb:
@@ -2924,16 +3068,24 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                 self._add_part_actions(menu, parts[0])
             else:
                 for comp in parts:
-                    sub = menu.addMenu(f'{comp.display_refdes()}   {comp.symbol_name or ""}')
-                    sub.aboutToShow.connect(lambda c=comp: self._set_inspected(c))
+                    sub = QMenu(f'{comp.display_refdes()}   {comp.symbol_name or ""}', menu)
                     self._add_part_actions(sub, comp)
+                    if sub.isEmpty():
+                        continue
+                    menu.addMenu(sub)
+                    sub.aboutToShow.connect(lambda c=comp: self._set_inspected(c))
+            if menu.isEmpty():
+                return                 # no entries for this file type: no empty pop-up
             self._part_menu = menu     # kept: a popup must outlive this call
             menu.popup(global_pos)
 
         def _add_part_actions(self, menu, comp):
             """The part menu's entries for comp -- add new ones here.
-            Variants is offered in a design with schematic variants only;
-            elsewhere it is shown greyed out."""
+            Variants is offered for a .UTSCH only (an ASCII .SCH/.BLK has no
+            schematic variants), greyed out in a .UTSCH without variants.
+            A menu left empty is not shown (_open_part_menu)."""
+            if not getattr(self, 'is_utsch', False):
+                return
             act = menu.addAction('Variants')
             act.setEnabled(bool(self.sheet is not None and self.sheet.shown_variant))
             act.triggered.connect(lambda _checked=False, c=comp: self._show_part_variants(c))
@@ -4068,7 +4220,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             actual_content_px = sum(run_widths)
             box_w_px = left_px + actual_content_px + right_px
 
-            cap_px = fm.capHeight() * k
+            cap_px = _font_cap_ratio() * _TEXT_REF_PX * k
             box_h_px = top_px + cap_px + bottom_px
 
             if angle:
@@ -4143,7 +4295,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             bottom_px = self._vp.cs(bottom_u)
             run_widths = [fm.horizontalAdvance(chunk) * k for chunk, _ov in segs if chunk]
             box_w_px = left_px + sum(run_widths) + right_px
-            box_h_px = top_px + fm.capHeight() * k + bottom_px
+            box_h_px = top_px + _font_cap_ratio() * _TEXT_REF_PX * k + bottom_px
             if   halign == 'left':   box_left = cx
             elif halign == 'right':  box_left = cx - box_w_px
             else:                    box_left = cx - box_w_px / 2
@@ -4316,9 +4468,6 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             self._current_path  = None        # Path of the currently displayed file
             self._current_key   = None        # its sheet's key in a .UTSCH, else None
             self._root_path     = None        # Path the Sheets tree is rooted at
-            self._handoff       = None        # its own channel (kiut/core/handoff.py)
-            self.viewer_id      = None        # its id: KIUT's Open in Viewer finds it by it
-            self.handoff_name   = None
             # stack of previously-shown (path, key) sheets, for the 'B' back
             # shortcut (see _go_back / _load_and_show)
             self._sheet_history: List[tuple] = []
@@ -4606,8 +4755,8 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
 
             # canvas
             self._canvas = SchCanvas()
-            self._info_text           = '(none loaded)'
-            self._canvas.info_cb      = lambda s: setattr(self, '_info_text', s)
+            self._info_rows           = []
+            self._canvas.info_cb      = lambda r: setattr(self, '_info_rows', r)
             self._canvas.inspect_cb   = self._on_inspection_changed
             self._canvas.colours_cb   = self._update_layer_colours
             self._canvas.crosshair_cb = lambda v: self._act_crosshair.setChecked(v)
@@ -4691,6 +4840,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                 self._current_path = initial_path
                 self._current_key  = initial_key
                 self._root_path    = initial_path
+                self._canvas.is_utsch = bool(initial_path) and _is_utsch(initial_path)
                 self._canvas.load(sheet)
                 self.setWindowTitle(f'KIUT Viewer — {sheet.name}')
                 self._populate_sheets()
@@ -4813,49 +4963,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             save_recent_files([])
             self._rebuild_recent_menu()
 
-        def start_handoff(self, viewer_id: str, name: Optional[str] = None) -> bool:
-            """Listening on its own channel, for the KIUT window's Open in Viewer
-            once it is KIUT's own viewer (KIUT started it, or it sent KIUT a
-            design)."""
-            from kiut.core import handoff
-            self.viewer_id, self.handoff_name = viewer_id, name
-            self._handoff_bridge = _HandoffBridge(self.receive)
-            listener = handoff.Listener(handoff.viewer_channel(viewer_id), self._handoff_bridge.handle,
-                                        name=name)
-            if listener.start():
-                self._handoff = listener
-                return True
-            return False
-
-        def stop_handoff(self):
-            if self._handoff is not None:
-                self._handoff.stop()
-                self._handoff = None
-
-        def receive(self, path: Optional[Path]) -> str:
-            """A file the KIUT window offers: only brought to the front when it is
-            the design shown (its zoom, sheet and selection kept), else opened as
-            File > Open does."""
-            from kiut.core import handoff
-            if path is None:
-                self.to_front()
-                return handoff.SHOWN
-            path = Path(path)
-            shown = handoff.same_file(path, self._root_path) or handoff.same_file(path, self._current_path)
-            if not shown:
-                self._root_path = path
-                self._load_and_show(path, fresh=True)
-            self.to_front()
-            return handoff.SHOWN if shown else handoff.OPENED
-
-        def to_front(self):
-            if self.isMinimized():
-                self.showNormal()
-            self.raise_()
-            self.activateWindow()
-
         def closeEvent(self, e):
-            self.stop_handoff()
             # Persist layer visibility and recent files on close
             save_layer_visibility(
                 {k: cb.isChecked() for k, cb in self._checks.items()})
@@ -5512,6 +5620,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                 self._sheet_history.append((self._current_path, self._current_key))
             self._current_path = path
             self._current_key = key
+            self._canvas.is_utsch = _is_utsch(path)
             self._canvas.load(sheet)
             self.setWindowTitle(f'KIUT Viewer — {sheet.name}')
             self._populate_sheets()
@@ -5803,7 +5912,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             currently loaded sheet -- used to always occupy left-pane
             space; now a popup (View menu) to keep the pane less crowded."""
             QMessageBox.information(self, 'Schematic info',
-                f'<pre style="font-family:Consolas">{self._info_text}</pre>')
+                _sheet_info_html(self._info_rows) if self._info_rows else '(none loaded)')
 
         def _fit_sheet(self):   self._canvas._fit_sheet()
 
@@ -5979,9 +6088,8 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                     f"another program, or the destination is not writable.")
 
         def _open_in_kiut(self):
-            """The design in the KIUT window -- the open one (kiut/core/handoff.py),
-            else kiut_gui.py started -- which then has this viewer as its own:
-            this design's ROOT sheet -- not necessarily
+            """Launch kiut_gui.py (the KIUT window) as a separate process,
+            pre-loaded with this design's ROOT sheet -- not necessarily
             self._current_path, which may be a sub-sheet the user has
             navigated into (double-click, Sheets panel, Find): the window
             finds the sub-sheets from the root, as File > Open here always
@@ -5995,21 +6103,9 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                     f'Could not find {gui_script.name} in {APP_DIR}.\n'
                     'Keep the KIUT folder as it is.')
                 return
-            from kiut.core import handoff
-            # the design's original, not its copy in <name>_corrected (the window hands the
-            # viewer the working copy): the window then knows its own design
-            target = handoff.corrected_original(self._root_path or self._current_path)
-            # the KIUT window, when open: it opens the design, and this viewer becomes its own
-            reply = handoff.offer(handoff.WINDOW, [target], sender=self.viewer_id, name=self.handoff_name)
-            if reply == handoff.BUSY:
-                QMessageBox.information(self, 'KIUT', handoff.BUSY_TEXT); return
-            if reply in (handoff.OPENED, handoff.SHOWN):
-                return
-            if reply:
-                QMessageBox.warning(self, 'KIUT', f'The open KIUT window could not take it:\n{reply}'); return
+            target = self._root_path or self._current_path
             try:
-                own = ['--viewer', self.viewer_id] if self.viewer_id else []
-                subprocess.Popen([sys.executable, str(gui_script), *own, str(target)])
+                subprocess.Popen([sys.executable, str(gui_script), str(target)])
             except OSError as exc:
                 QMessageBox.critical(self, 'KIUT', f'Failed to launch the KIUT window:\n{exc}')
 
@@ -6111,8 +6207,14 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
         def _ask_pdf_export_options(self):
             """PDF export dialog: scope (current/all), path, options, layers.
 
-            Returns (scope, path_str, fit_a4, bw) where scope is 'current'
-            or 'all', or (None, None, False, False) on cancel.
+            Returns (scope, path_str, fit, bw) where scope is 'current'
+            or 'all', fit is None (natural size) or 'A0'..'A5', or
+            (None, None, None, False) on cancel.
+
+            Next to the Fit-to list a line shows what the choice does to the
+            shown sheet (_fit_hint): scale and smallest text height, in
+            orange when the sheet is reduced too far or enlarged onto paper
+            larger than it needs.
 
             For single-sheet designs the scope buttons are replaced by a plain
             Export button.  The Layers… button reuses _ExportLayerDialog and
@@ -6149,11 +6251,29 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             lay.addLayout(path_row)
 
             # ── options ───────────────────────────────────────────────────────
-            cb_a4 = QCheckBox('Fit to A4')
+            fit_row = QHBoxLayout()
+            fit_row.addWidget(QLabel('Fit to:'))
+            cmb_fit = QComboBox()
+            cmb_fit.addItem('Natural size', None)
+            for paper in _FIT_CHOICES:
+                cmb_fit.addItem(paper, paper)
+            fit_row.addWidget(cmb_fit)
+            lbl_fit = QLabel('')
+            lbl_fit.setMinimumWidth(360)
+            fit_row.addWidget(lbl_fit, 1)
+            lay.addLayout(fit_row)
+            cap_per_size = _TEXT_SCALE_DEFAULT * _font_cap_ratio()
+            hint_sheet = self._canvas.sheet
+            def _update_fit_hint(_i=None):
+                text, warn = _fit_hint(hint_sheet, cmb_fit.currentData(), cap_per_size)
+                if has_hierarchy:
+                    text += '  (shown sheet)'
+                lbl_fit.setText(text)
+                lbl_fit.setStyleSheet('QLabel{color:#e08a00;}' if warn else '')
+            cmb_fit.currentIndexChanged.connect(_update_fit_hint)
+            _update_fit_hint()
             cb_bw = QCheckBox('Black on white (monochrome)')
-            cb_a4.setChecked(False)
             cb_bw.setChecked(False)
-            lay.addWidget(cb_a4)
             lay.addWidget(cb_bw)
 
             # ── button row ────────────────────────────────────────────────────
@@ -6189,13 +6309,15 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
 
             dlg.exec()
             if not scope_result[0]:
-                return None, None, False, False
-            return scope_result[0], path_result[0], cb_a4.isChecked(), cb_bw.isChecked()
+                return None, None, None, False
+            return scope_result[0], path_result[0], cmb_fit.currentData(), cb_bw.isChecked()
 
         def _export_sheet_pdf(self, sheet: Sheet, out_path: Path,
-                              fit_a4: bool = False, bw: bool = False,
+                              fit: Optional[str] = None, bw: bool = False,
                               export_vis: dict = None):
             """Render one sheet to a single-page PDF file via QPdfWriter.
+            fit: None for natural size, or 'A0'..'A5' to scale the sheet to
+            that paper (landscape for a sheet wider than tall).
 
             Uses the same viewport pattern as _export_sheet_png:
               - tmp_vp is fitted to (cw, ch) — canvas widget pixel dimensions —
@@ -6257,13 +6379,11 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             # PDF viewers add their own printer margin on top when printing.
             PAGE_MARGIN_MM = _PDF_PAGE_MARGIN_MM
 
-            if fit_a4:
-                if vp_w_u > vp_h_u:
-                    writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
-                    writer.setPageOrientation(QPageLayout.Orientation.Landscape)
-                else:
-                    writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
-                    writer.setPageOrientation(QPageLayout.Orientation.Portrait)
+            if fit:
+                writer.setPageSize(QPageSize(getattr(QPageSize.PageSizeId, fit)))
+                writer.setPageOrientation(QPageLayout.Orientation.Landscape
+                                          if vp_w_u > vp_h_u else
+                                          QPageLayout.Orientation.Portrait)
                 writer.setPageMargins(QMarginsF(PAGE_MARGIN_MM, PAGE_MARGIN_MM,
                                                 PAGE_MARGIN_MM, PAGE_MARGIN_MM),
                                       QPageLayout.Unit.Millimeter)
@@ -6281,7 +6401,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             pdf_w, pdf_h = pr.width(), pr.height()
 
             # Virtual canvas = PDF paintable area (inside the 2mm margins).
-            # Both A4 and natural size fit the viewport to the border rect
+            # Both a fitted paper and natural size fit the viewport to the border rect
             # directly — the 2mm page margin provides the gap to the page edge.
             vcw = pdf_w
             vch = pdf_h
@@ -6347,7 +6467,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
             if not self._canvas.sheet:
                 QMessageBox.information(self, 'Export', 'No schematic loaded.')
                 return
-            scope, out, fit_a4, bw = self._ask_pdf_export_options()
+            scope, out, fit, bw = self._ask_pdf_export_options()
             if not scope:
                 return
             export_vis = load_export_png_layers()
@@ -6358,7 +6478,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                 try:
                     self._export_sheet_pdf(
                         self._canvas.sheet, Path(out),
-                        fit_a4=fit_a4, bw=bw, export_vis=export_vis)
+                        fit=fit, bw=bw, export_vis=export_vis)
                     QMessageBox.information(self, 'Export',
                                             f'Saved: {Path(out).name}')
                 except Exception as e:
@@ -6388,7 +6508,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
                             pdf_out = base.with_name(base.name + '.pdf')
                             self._export_sheet_pdf(
                                 sh, pdf_out,
-                                fit_a4=fit_a4, bw=bw, export_vis=export_vis)
+                                fit=fit, bw=bw, export_vis=export_vis)
                             saved.append(pdf_out.name)
                     except Exception as e:
                         errors.append(f'{label}: {e}')
@@ -6407,7 +6527,7 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
 
     def _font_notice():
         """Tell the user once that texts are drawn in a stand-in font because
-        ISOCTEUR is missing -- Qt substitutes silently, so without this the
+        Ulticap Stroke could not be loaded -- Qt substitutes silently, so without this the
         different look would go unexplained. Opened, not exec'd: it must
         never hold up the window behind it."""
         box = QMessageBox(QMessageBox.Information, 'KIUT Viewer — text font',
@@ -6425,13 +6545,11 @@ def _run_qt(sheet: Optional[Sheet], initial_dir: Path, initial_path: Optional[Pa
 
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle('Fusion')
+    font_ok = _ensure_text_font()        # before any text is laid out
     win = MainWindow(sheet, initial_dir, initial_path, initial_key)
-    if handoff:
-        win.start_handoff(handoff)
     win.show()
     win._update_read_messages()
-    families = {f.lower() for f in QFontDatabase.families()}
-    if _TEXT_FONT_FAMILY.lower() not in families and not notice_hidden(_NOTICE_FONT_MISSING):
+    if not font_ok and not notice_hidden(_NOTICE_FONT_MISSING):
         QTimer.singleShot(0, _font_notice)   # after the window is on screen
     app.exec()
 
@@ -6444,7 +6562,6 @@ def main():
     ap = argparse.ArgumentParser(description='Ulticap .SCH / .UTSCH viewer')
     ap.add_argument('input', nargs='?',
                     help='.SCH, .BLK or .UTSCH file (optional — use File ▸ Open if omitted)')
-    ap.add_argument('--channel', help=argparse.SUPPRESS)    # given by the KIUT window: its own viewer
     args = ap.parse_args()
 
     sheet = None
@@ -6464,9 +6581,7 @@ def main():
         initial_dir = initial_path.parent
 
     try:
-        from kiut.core import handoff
-        _run_qt(sheet, initial_dir, initial_path, initial_key,
-                handoff=args.channel or handoff.new_viewer_id())
+        _run_qt(sheet, initial_dir, initial_path, initial_key)
     except ImportError:
         print('─' * 60)
         print('PySide6 is required but not installed.')

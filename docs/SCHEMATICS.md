@@ -236,6 +236,15 @@ font must be installed on each computer that opens the KiCad files; how to insta
 [Fonts](../README.md#fonts). Text sizes are set by the fine-tuning heights for every font alike
 (KiCad's own font and DejaVu Sans Mono match closely).
 
+**Pin names and numbers in KiCad 9.** KIUT writes the chosen font for pin names and numbers too, but
+KiCad 9 ignores it: it reads only their size, draws them in its **Default Font**, and leaves the
+font out when it saves the schematic. Every other text keeps the chosen font. To draw pin texts in
+Ulticap Stroke (or the font chosen), set **Preferences → Preferences → Schematic Editor → Display
+Options → Default font** to it. That is a setting of KiCad itself, not of the schematic: it applies
+to every schematic opened on that computer, and to every text there without a font of its own, so
+set it back for other projects. The log of a conversion in any font other than KiCad's says so. The
+font stays in the converted file, so a KiCad that honours it will show it without a new conversion.
+
 [↑ Contents](#contents)
 
 ---

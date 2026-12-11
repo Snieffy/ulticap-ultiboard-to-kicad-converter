@@ -31,17 +31,9 @@ python kiut_viewer.py design.UTSCH
 
 - From the KIUT window: **Open in Viewer** (Schematic section) opens the design's schematic — its
   corrected copy when there is one, as a conversion reads it (see
-  [CORRECTED_FOLDER.md](CORRECTED_FOLDER.md)) — in KIUT's own viewer: the viewer that last sent
-  KIUT a design, else the one KIUT started last. A viewer showing that design only comes to the
-  front, its zoom and sheet kept; when it has been closed, KIUT starts a new one, which becomes its
-  own. Other viewers are left alone.
+  [CORRECTED_FOLDER.md](CORRECTED_FOLDER.md)).
 - **File → Open Recent** lists the last ten designs opened; *Empty Recent Files List* clears it.
-- **Open in KIUT…** (toolbar) opens the design in the KIUT window, to convert it — the open one when
-  there is one (only brought to the front when it shows that design; while it converts it says it
-  is busy), else a new one — and makes this viewer KIUT's own. A corrected copy is handed over as
-  its original design.
-- There can be several viewers, but one KIUT window. On Windows a window can't always bring itself
-  to the front: its taskbar button flashes instead.
+- **Open in KIUT…** (toolbar) starts the KIUT window with the design open in it, to convert it.
 - The viewer needs PySide6 (`pip install PySide6`); without it, it says so and stops.
 
 The viewer shows exactly what the file it opens stores, and never writes a file. The KIUT window
@@ -79,7 +71,9 @@ attribute values (not pin numbers), as you type; step through the matches with t
 mouse wheel, each zoomed to and highlighted, and press Enter to jump to one.
 
 **View** menu: *Side pane* hides or shows the panels; *Schematic info…* gives the current sheet's
-counts of symbols, parts, wires, junctions and its grid; *Show tooltips* turns the hover tips off
+counts of symbols, parts, wires, junctions, its grid, and three sizes: the *Drawing area* a `.SCH`/`.BLK`
+stores (a `.UTSCH` stores none), the *Content* every export frames (what the PDF's *Fit to*
+scales), and the *KiCad paper* a conversion gives the sheet; *Show tooltips* turns the hover tips off
 (on by default); *Reading messages…* lists what reading the design's files said (below). **Help →
 KIUT Viewer documentation** opens this document as a web page in your browser; **Help → Shortcuts &
 Layers…** lists the keys and panels in the viewer itself. **Esc** clears a highlight; **Q** quits.
@@ -126,7 +120,8 @@ telling overlapping markers apart; it keeps its setting from one symbol to the n
 
 **A symbol.** Click it: it is highlighted, the rest of the sheet dimmed, and the status bar names it.
 **Right-click** it (without moving the mouse — a right-drag pans) for its menu; where parts overlap,
-a submenu per part.
+a submenu per part. The menu is offered in a `.UTSCH` design only: a `.SCH`/`.BLK` has no entries
+for it, so a right-click there just selects the part.
 
 **A detached text.** A symbol's text drawn away from the symbol — a moved pin name, or a symbol-level
 net name next to a wire that looks like a label but names no net — can be clicked: it selects its
@@ -137,7 +132,7 @@ shows the variant Ulticap shows ([SCHEMATICS.md](SCHEMATICS.md#converting-utsch-
 out of that variant is still drawn, faded and with its texts in italic. Clicking a part, the status
 bar shows its shown variant as `<reference> - <symbol variant>/<document variant>: <value>`
 (`R1 - SYMVAR1/DEFAULT: 10k`), or `None` for a part left out (`R2 - None/DEFAULT -- drawn faded
-(KiCad: do not populate)`). The part menu's *Variants* entry (greyed out in a design without
+(KiCad: do not populate)`). The part menu's *Variants* entry (in a `.UTSCH` only; greyed out in a design without
 variants) opens a table of all the part's variants — symbol variant, the document variants it
 serves (the shown one marked), and its value, `None` for the variants it is left out of — under a
 line saying whether the part is placed in the shown variant; a button copies it to the clipboard.
@@ -163,13 +158,20 @@ never includes a selection.
 | **For** | editing, scaling, the web | documents, slides, quick sharing | printing, archiving |
 | **Kind** | vector | image, 300 dpi | a page, rendered at 150 dpi |
 | **Colours** | the export palette, on white | Ulticap's screen colours, on a dark background | the export palette, on white; or **Black on white** (monochrome) |
-| **Page** | the sheet's content | the sheet's content | the sheet's content, or **Fit to A4** (portrait or landscape, as the sheet is) |
+| **Page** | the sheet's content | the sheet's content | the sheet's content, or **Fit to** A0–A5 (portrait or landscape, as the sheet is) |
 | **Layers** | the layers shown on screen | chosen with **Layers…** (grid and markers off unless chosen) | chosen with **Layers…**; never the grid or the markers |
 
 - **SVG** keeps every layer as a layer of its own (Inkscape layers), shown or hidden as on screen,
   with hidden annotations on a layer of their own, in italic; opened in a web browser, a small panel
-  in the file switches its layers on and off. Texts name the ISOCTEUR font, so the SVG shows best
-  where ISOCTEUR is installed.
+  in the file switches its layers on and off. The SVG embeds the viewer's font, so a web browser
+  shows the texts as the viewer does; Inkscape uses installed fonts only, so there install Ulticap
+  Stroke (the README's [Fonts](../README.md#fonts)).
+- **Fit to** (PDF) scales the sheet to the paper chosen, A0 to A5, or leaves it at its own size
+  (*Natural size*). Beside the list a line tells what the choice does to the sheet shown: its scale
+  and the height of its smallest text — in orange when the sheet is reduced below 60 % (it then
+  names the smallest paper that holds the sheet at its own size), or enlarged onto paper larger than
+  that. With *All sheets*, each sheet is fitted to the paper on its own; the line describes the
+  shown sheet.
 - **PNG** and **PDF** share one layer selection — *Layers…* in their export dialogs, which names
   the export it was opened from — remembered for the next export, independent of what the screen
   shows. The PDF's own dialog also takes the file name (*Browse…*).
@@ -204,14 +206,13 @@ the viewer's own settings: they never change a conversion, which has its own
 
 ## Fonts
 
-The viewer draws every text in **ISOCTEUR**, an ISO 3098 engineering-lettering font that closely
-matches Ulticap's own DOS lettering. ISOCTEUR is not part of KIUT: it is an AutoCAD (Autodesk) font,
-free for personal use — check its licence before commercial use — and must be installed for the
-closest rendering (how: the README's [Fonts](../README.md#fonts)). Without it another font stands
-in, so texts look different and can sit slightly off where they are aligned right or centred; a
-message at start says so, until *Do not show this message again* is ticked. Three IEC symbols of
-the DOS font (`⊓ ≷ ▫`, codes 219, 221 and 222) are not in ISOCTEUR and are drawn by another font.
-The KiCad output does not depend on the viewer's font: a conversion uses the schematic's own *Font*.
+The viewer draws every text in **Ulticap Stroke**, KIUT's font made from Ulticap's own screen
+font, the IEC symbols of the DOS font (`⊓ ▷ ≷ ▫ ◁`, codes 219–223) included. It loads the font from
+KIUT's `fonts` folder itself, so nothing needs installing. Should that fail and the font not be
+installed either, another font stands in: texts look different and can sit slightly off where they
+are aligned right or centred; a message at start says so, until *Do not show this message again* is
+ticked. The KiCad output does not depend on the viewer's font: a conversion uses the schematic's
+own *Font*.
 
 The viewer draws a free text rotated by 180° or 270° upside down, as Ulticap for DOS does; and like
 the converter, it leaves out the copies of symbol texts that Ulticap V5.72's import adds

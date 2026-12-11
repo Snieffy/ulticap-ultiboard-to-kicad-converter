@@ -231,6 +231,26 @@ PAPER_FIT_EPSILON_MM = 0.5
 CUSTOM_SIZE_RANGE_MM = 50.0
 
 
+def paper_for_sheet(sheet: Sheet):
+    """The paper a conversion gives sheet: ((xmin, ymin, xmax, ymax) of the
+    content placed on it, in Ulticap units; paper name or None for a custom
+    size; paper width and height in mm). Shared with the viewer's
+    Schematic info, so the two cannot disagree.
+
+    Fits the tight content bbox (true coordinate scan) + margin: _TB_GAP
+    adds clearance on all four sides so content is never flush against the
+    paper edge; 50 units (~2.54 mm) is intentionally conservative. The
+    Ulticap title block is a placed symbol included in tight_bounds, so no
+    separate height reservation is needed."""
+    _TB_GAP = 50
+    tb = _tight_bounds_with_gap(sheet, _TB_GAP) or (
+        sheet.xmin, sheet.ymin, sheet.xmax, sheet.ymax)
+    grid = sheet.grid or 25
+    content_w_mm = math.ceil((tb[2] - tb[0]) / grid) * grid * MM_PER_UNIT
+    content_h_mm = math.ceil((tb[3] - tb[1]) / grid) * grid * MM_PER_UNIT
+    return (tb,) + tuple(_nearest_paper(content_w_mm, content_h_mm))
+
+
 def _nearest_paper(content_w_mm: float,
                     content_h_mm: float) -> Tuple[Optional[str], float, float]:
     """Choose a paper size for the given content extents.
@@ -5609,24 +5629,7 @@ def _build_sch(sheet: Sheet,
                sch_uuid: str = None,
                proj_name: str = None,
                suppress_title: bool = False) -> List[str]:
-    # Paper size: fit tight content bbox (true coordinate scan) + margin.
-    # _TB_GAP adds clearance on all four sides so content is never flush against
-    # the paper edge; 50 units (~2.54 mm) is intentionally conservative.
-    # The Ulticap title block is a placed symbol included in tight_bounds, so
-    # no separate height reservation is needed.
-    _TB_GAP = 50
-    _tb = _tight_bounds_with_gap(sheet, _TB_GAP)
-    if _tb:
-        tb_xmin, tb_ymin, tb_xmax, tb_ymax = _tb
-    else:
-        tb_xmin, tb_ymin, tb_xmax, tb_ymax = (
-            sheet.xmin, sheet.ymin, sheet.xmax, sheet.ymax)
-    grid = sheet.grid or 25
-    content_w_snap = math.ceil((tb_xmax - tb_xmin) / grid) * grid
-    content_h_snap = math.ceil((tb_ymax - tb_ymin) / grid) * grid
-    content_w_mm = content_w_snap * MM_PER_UNIT
-    content_h_mm = content_h_snap * MM_PER_UNIT
-    paper_name, paper_w, paper_h = _nearest_paper(content_w_mm, content_h_mm)
+    (tb_xmin, tb_ymin, tb_xmax, tb_ymax), paper_name, paper_w, paper_h = paper_for_sheet(sheet)
     # Standard sizes use (paper "NAME"); a None name signals the custom-size
     # fallback from _nearest_paper, written as (paper "User" W H).
     if paper_name is None:

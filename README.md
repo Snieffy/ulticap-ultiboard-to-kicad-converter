@@ -48,7 +48,6 @@ which were published on their own until version 1.0.
 | [Viewer](docs/VIEWER.md) | the KIUT Viewer: Ulticap schematics as Ulticap draws them, and their SVG, PNG and PDF export |
 | [Settings](docs/SETTINGS.md) | every setting, its default and what it does |
 | [The corrected folder](docs/CORRECTED_FOLDER.md) | a design's folders, the corrected copies of its files, and the shared KiCad project |
-| [Coming from KIUC or KIUB](docs/COMING_FROM_KIUC_KIUB.md) | for users of KIUC and KIUB: what works differently in KIUT — the programs, the command line, settings, where libraries go, the results |
 
 ### File formats
 
@@ -107,6 +106,10 @@ As found by research.
 Repeated conversions of the same input give identical files. **The KIUT Viewer** shows Ulticap
 schematics as Ulticap draws them, and exports them as SVG, PNG and PDF ([docs/VIEWER.md](docs/VIEWER.md)).
 
+**Tested with** — KIUT and its predecessors KIUC and KIUB have been tested on 350 Ultiboard boards
+(`.DDF`), 210 Ulticap schematics (`.SCH`, `.UTSCH`), 50 block files (`.BLK`) and 120 libraries
+(`.LIB`, `.UTLIB`, `.L55`), from the earliest Ulticap and Ultiboard versions up to V5.
+
 [↑ Contents](#contents)
 
 ---
@@ -154,17 +157,8 @@ its own font instead:
 | Font | Used for | Where it comes from |
 |---|---|---|
 | Ultiboard Stroke | board text, closest to Ultiboard | `fonts/UltiboardStroke-Regular.ttf`: install it |
-| Ulticap Stroke | schematic text, closest to Ulticap | `fonts/UlticapStroke-Regular.ttf`: install it |
+| Ulticap Stroke | schematic text, closest to Ulticap; the viewer's text | `fonts/UlticapStroke-Regular.ttf`: install it for KiCad (the viewer loads it from `fonts/` itself) |
 | DejaVu Sans Mono | a monospaced choice for either; also draws the characters KiCad's font lacks | not included: install it separately |
-| ISOCTEUR | the viewer's text | not included: an AutoCAD (Autodesk) font, free for personal use; check its licence before commercial use |
-
-> [!IMPORTANT]
-> **Boards: use Ultiboard Stroke.** The Ulticap and Ultiboard fonts give the results closest to the
-> originals, and the board's text settings in particular (among them the V2/V3 text size and stroke
-> estimates) are tuned for the Ultiboard font. Another font can draw the same text larger, and on a
-> copper layer a text that grows can touch neighbouring traces or pads: shorts that KiCad's design
-> rule check reports. With another font, run the design rule check after converting and lower the
-> text ratios where texts on copper come too close.
 
 To install a font:
 - **Windows:** right-click the `.ttf` file → **Install** (or **Install for all users**).
@@ -173,6 +167,11 @@ To install a font:
   `fc-cache -f`.
 
 Then restart the KIUT window or the viewer: both read the list of installed fonts when they start.
+
+KiCad 9 draws a schematic's pin names and numbers in its own **Default Font**, whatever font the
+conversion chose: set it in **Preferences → Preferences → Schematic Editor → Display Options →
+Default font** (a setting of KiCad, for every schematic; see
+[SCHEMATICS.md](docs/SCHEMATICS.md#text-characters-and-fonts)).
 A font the settings name that isn't installed stays in the settings, and the window's log says so;
 converting, a schematic's Ulticap Stroke or DejaVu Sans Mono is then replaced by KiCad's font, with a
 warning, and any other name is written as it is (KiCad shows its own font until it is installed).
@@ -203,9 +202,7 @@ Then open `design_KiCad/design.kicad_pro` in KiCad — or press *Open in KiCad* 
 python kiut_gui.py [<file(s)>]
 ```
 
-One window for everything KIUT converts — and one at a time: started while it is open (by hand, a
-file association, the viewer's *Open in KIUT…*), KIUT hands the files to the open window, which
-comes to the front (while it converts, it says it is busy). From top to bottom:
+One window for everything KIUT converts. From top to bottom:
 
 ![The KIUT window](docs/assets/kiut_main.png)
 
@@ -277,9 +274,7 @@ text height and width ratios (remembered per font), *Library only* (`ask`, `yes`
 merge staircases* (greyed out unless the board is a V2/V3 DDF). A section, or a switch, that doesn't
 apply to the input is greyed out. The
 Schematic section also has:
-- **Open in Viewer** — the schematic in KIUT's own viewer: the viewer that last sent the design to
-  KIUT (*Open in KIUT…*), else the one KIUT started last (only brought to the front when it shows
-  that design); when that one has been closed, a new one, which becomes KIUT's own;
+- **Open in Viewer** — the schematic in the KIUT Viewer;
 - **Compare netlists** — after a conversion, the converted schematic's nets against Ulticap's own
   netlist of the design ([docs/SCHEMATICS.md](docs/SCHEMATICS.md#comparing-netlists)).
 
@@ -303,9 +298,8 @@ an ambiguous record in an exported `.SCH` (the record-integrity dialog,
 library's technology ([docs/BOARDS.md](docs/BOARDS.md#ultiboard-libraries)).
 
 **Menus**
-- **File:** *Open…*, *Open Recent* (the last ten selections — a set of files as one, its first
-  file shown with "+ N more"; *Empty Recent Files List* clears it), *Import old settings…* (KIUC's
-  `kiuc.ini`, KIUB's `kiub_gui.ini`: read, never changed), *Save log…*, *Exit*.
+- **File:** *Open…*, *Import old settings…* (KIUC's `kiuc.ini`, KIUB's `kiub_gui.ini`: read, never
+  changed), *Save log…*, *Exit*.
 - **Schematic:** *Rename designators without converting…* (the designator fix on its own, after a
   confirmation listing the renames), *Review auto-corrected pins…* (after a conversion that corrected
   pin labels), *Dump / Inspect* and *Dump Symbols* (what the schematic holds, in the log and in
@@ -371,8 +365,7 @@ codes: 0 done, 1 refused, cancelled or failed, 2 a wrong command line.
                          sym-lib-table, fp-lib-table, <name>_kiut.ini, the logs
     <name>_lib_KiCad/    a design's DDF converted as a library only: its library board, <name>.pretty
 
-<your user folder>/Documents/KIUT/
-                         KIUT's library folder: every library-only conversion, side by side
+Documents/KIUT/          KIUT's library folder: every library-only conversion, side by side
     Symbols/             Ulticap symbol libraries: a .kicad_sym and a log each, one sym-lib-table,
                          Ulticap_lib_kiut.ini
     Blocks/              block libraries (a .BLK, or a .SCH with Block library): <name>.kicad_blocks,
@@ -385,12 +378,10 @@ KiCad treats a `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` as one project only w
 name in one folder, so a design's folder and names can't be chosen; to convert a design somewhere
 else, copy its files there. A design stays together with what it makes, its own libraries included.
 A library-only conversion goes into KIUT's library folder instead, so the converted libraries lie
-side by side, ready to be copied to KiCad or added to its library tables. It lies in your user
-folder — `C:\Users\<you>\Documents\KIUT` on Windows (`%USERPROFILE%\Documents\KIUT`),
-`~/Documents/KIUT` on Linux and macOS — and is created by the first library-only conversion, each
-subfolder when it is first needed. Another folder can be chosen in the window (*File → Library
-output folder…*, kept in `kiut.ini` for `kiut.py` too) or for one run with the environment variable
-`KIUT_LIBRARY_FOLDER`. A folder that can't be written to (a CD, a read-only share) is refused.
+side by side, ready to be copied to KiCad or added to its library tables; the folder is created when
+needed, and can be chosen in the window (*File → Library output folder…*, kept in `kiut.ini` for
+`kiut.py` too) or for one run with the environment variable `KIUT_LIBRARY_FOLDER`. A folder that
+can't be written to (a CD, a read-only share) is refused.
 
 Every correction KIUT makes to a design's source files goes into `<name>_corrected`, and every later
 conversion reads those copies. The folder is a complete design that Ulticap and Ultiboard open as
