@@ -1,5 +1,5 @@
 # KIUT: Ulticap and Ultiboard designs to KiCad
-**Version:** 1.0 | **Python:** 3.13+ | **License:** GPLv3 | **Target:** KiCad 9 and later
+**Version:** 1.1 | **Python:** 3.13+ | **License:** GPLv3 | **Target:** KiCad 9 and later
 
 ><ins>**Legal Notice**</ins>\
 [KIUT](https://github.com/Snieffy/ulticap-ultiboard-to-kicad-converter) is a functional acronym for <ins>**Ki**</ins>Cad <ins>**U**</ins>lticap/Ultiboard <ins>**T**</ins>ools.\
