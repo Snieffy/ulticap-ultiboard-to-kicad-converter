@@ -1,5 +1,5 @@
 # KIUT: Ulticap and Ultiboard designs to KiCad
-**Version:** 1.1 | **Python:** 3.13+ | **License:** GPLv3 | **Target:** KiCad 9 and later
+**Version:** 1.2 | **Python:** 3.13+ | **License:** GPLv3 | **Target:** KiCad 9 and later
 
 ><ins>**Legal Notice**</ins>\
 [KIUT](https://github.com/Snieffy/ulticap-ultiboard-to-kicad-converter) is a functional acronym for <ins>**Ki**</ins>Cad <ins>**U**</ins>lticap/Ultiboard <ins>**T**</ins>ools.\
@@ -77,7 +77,8 @@ As found by research.
 - Ulticap V5.71/V5.72 binary `.UTSCH` files directly — with what Ulticap's own "save as SCH" export
   loses: fills, line widths, ellipses, pie shapes, sheet-level arcs and circles, pin marks, full RGB
   colours and schematic variants
-- Ulticap symbol libraries — `.UTLIB` (Windows) and `.LIB` (DOS) — to KiCad symbol libraries
+- Ulticap symbol libraries — `.UTLIB` (Windows) and `.LIB` (DOS, also those compiled by LIBCOMP, as
+  OrCAD's converter to Ulticap made them) — to KiCad symbol libraries
 - Wires, buses, junctions, net labels, annotations, free text, symbols, pins, title blocks,
   multi-gate parts and parts with dissimilar gates; every Ulticap attribute kept as a field
 - The characters Ulticap drew, the IEC symbols of its DOS font included, in KiCad's own font or any

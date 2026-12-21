@@ -34,13 +34,17 @@ import struct
 from pathlib import Path
 from typing import List
 
+from kiut.core import libcomp
 from kiut.schematic.kiuc_ascii import _AsciiParser, SCH_ENCODING
 from kiut.schematic.kiuc_model import DOS_GLYPHS, Library
 
 SIGNATURE = b'ULTImate LIB\0'
 # Ultiboard for DOS writes .LIB files too: shape (footprint) libraries, a
 # different container, told apart by a hyphen in the signature (KIUB's
-# FILEFORMAT_ULTIBOARD_LIB_TEC.md). KIUB converts them.
+# FILEFORMAT_ULTIBOARD_LIB_TEC.md). KIUB converts them. LIBCOMP, the library
+# compiler the two programs shared, wrote Ulticap symbols into that same
+# container too (OrCAD's converter did): those are read here, told apart
+# by their records (kiut.core.libcomp).
 ULTIBOARD_SIGNATURE = b'ULTImate-LIB\0'
 ULTIBOARD_MESSAGE = 'This is an Ultiboard shape library, not an Ulticap one: convert it with KIUB.'
 
@@ -61,22 +65,32 @@ class LibError(ValueError):
     """A file that is not a DOS .LIB, or one laid out other than expected."""
 
 
-def looks_like_ultiboard_lib(path) -> bool:
-    """Whether the file starts with an Ultiboard DOS shape library's signature."""
+def _head(path) -> bytes:
     try:
         with open(path, 'rb') as f:
-            return f.read(len(ULTIBOARD_SIGNATURE)) == ULTIBOARD_SIGNATURE
+            return f.read(len(SIGNATURE))
     except OSError:
-        return False
+        return b''
+
+
+def looks_like_compiled_lib(path) -> bool:
+    """Whether the file is an Ulticap symbol library compiled by LIBCOMP:
+    Ultiboard's container and signature, Ulticap's symbol records (as
+    OrCAD's converter made them; kiut.core.libcomp)."""
+    return (_head(path) == ULTIBOARD_SIGNATURE
+            and libcomp.file_content_kind(path) == libcomp.ULTICAP)
+
+
+def looks_like_ultiboard_lib(path) -> bool:
+    """Whether the file is an Ultiboard DOS shape library: its signature,
+    and records that are not Ulticap symbols."""
+    return _head(path) == ULTIBOARD_SIGNATURE and not looks_like_compiled_lib(path)
 
 
 def looks_like_lib(path) -> bool:
-    """Whether the file starts with a DOS library's signature."""
-    try:
-        with open(path, 'rb') as f:
-            return f.read(len(SIGNATURE)) == SIGNATURE
-    except OSError:
-        return False
+    """Whether the file is an Ulticap DOS library: Ulticap's own signature,
+    or one compiled by LIBCOMP."""
+    return _head(path) == SIGNATURE or looks_like_compiled_lib(path)
 
 
 class _File:
@@ -148,17 +162,45 @@ class _File:
                 + section(pins) + section(circles) + attrs + [';'])
 
 
+def _compiled_entries(data: bytes):
+    """(name, text_of) per symbol of a library compiled by LIBCOMP: each
+    record is the *S block's text without its name line, so text_of(name)
+    is that block for the parser. The record's last attribute line carries
+    the block's ';' at its end (ORCL2UC's text, compiled as it was): it
+    goes on a line of its own, as in a .SCH, or it would end the value."""
+    for name, text in libcomp.records(data):
+        def text_of(unique, text=text):
+            if text is None:
+                raise LibError('its definition lies outside the file')
+            if libcomp.record_kind(text) != libcomp.ULTICAP:
+                raise LibError('its record is not an Ulticap symbol')
+            body = text.split('\n')
+            last = body[-1].rstrip()
+            if '=' in last and last.endswith(';'):
+                body[-1:] = [last[:-1], ';']
+            return [f'*S{unique}'] + body
+        yield name, text_of
+
+
 def read_library(path) -> Library:
-    """Read a DOS .LIB into symbols named as in the library (and in a DOS
-    design). A name met twice -- not seen, the index is unique -- gets '_2'
+    """Read a DOS .LIB -- Ulticap's own, or one compiled by LIBCOMP -- into
+    symbols named as in the library (and in a DOS design). In a compiled
+    library a damaged record is left out with a warning. A name met twice -- not seen, the index is unique -- gets '_2'
     and a warning; the parser's messages about a symbol are warnings."""
     path = Path(path)
-    lib = _File(path.read_bytes())
+    data = path.read_bytes()
+    compiled = libcomp.has_signature(data) and libcomp.content_kind(data) == libcomp.ULTICAP
     lines = list(_SCH_HEAD) + [f'*R {path.stem}']
     taken: set = set()
     warnings: List[str] = []
     count = 0
-    for name, offset, length in lib.entries():
+    if compiled:
+        entries = _compiled_entries(data)
+    else:
+        lib = _File(data)
+        entries = ((name, lambda unique, o=offset, ln=length: lib.symbol_text(unique, o, ln))
+                   for name, offset, length in lib.entries())
+    for name, text_of in entries:
         count += 1
         unique, n = name, 2
         while unique in taken:
@@ -167,14 +209,22 @@ def read_library(path) -> Library:
             warnings.append(f'{name}: a second symbol of this name, written as {unique}')
         taken.add(unique)
         try:
-            lines += lib.symbol_text(unique, offset, length)
+            lines += text_of(unique)
         except (LibError, struct.error) as e:
+            if compiled:
+                # One damaged record of a compiled library: the others still convert.
+                warnings.append(f'{name}: left out, {e}')
+                taken.discard(unique)
+                count -= 1
+                continue
             if count == 1:
                 # An Ultiboard library is told apart by its signature
                 # (_File); this is an Ulticap signature over another layout.
                 raise LibError(f'not laid out as an Ulticap symbol library: '
                                f'symbol {name!r}: {e}') from e
             raise LibError(f'symbol {name!r}: {e}') from e
+    if compiled and not count:
+        raise LibError('the compiled library holds no readable symbols')
     lines += ['', ';', '', '**']
     lines = [ln.translate(DOS_GLYPHS) for ln in lines]
     sheet, errors = _AsciiParser(lines, name=path.name).parse()
@@ -185,4 +235,4 @@ def read_library(path) -> Library:
                    is_less_than_v500=sheet.is_less_than_v500)
 
 
-__all__ = ['SIGNATURE', 'LibError', 'looks_like_lib', 'read_library']
+__all__ = ['SIGNATURE', 'LibError', 'looks_like_compiled_lib', 'looks_like_lib', 'read_library']

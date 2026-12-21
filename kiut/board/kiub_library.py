@@ -49,7 +49,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from kiut.core import ddf, kicad_project
+from kiut.core import ddf, kicad_project, libcomp
 
 # Distances in inches, converted to the DDF's units (1/1200 inch for V4 --
 # V2/V3 files are pre-converted to V4.60 before they get here -- and
@@ -267,17 +267,21 @@ _PAD_CODES, _DRILL_CODES, _TRACE_CODES = 256, 256, 32
 
 
 def library_kind(path) -> str | None:
-    """'ultiboard' for an Ultiboard library, 'ulticap' for an Ulticap DOS
-    symbol library (same extension .LIB, a space for the hyphen in its
-    signature), None otherwise. Decided by the signature, not the name."""
+    """'ultiboard' for an Ultiboard library, 'ulticap' for an Ulticap symbol
+    library, None otherwise; decided by the contents, not the name. Ulticap's
+    DOS libraries have a space for the hyphen in the signature; an Ulticap
+    library compiled by LIBCOMP (as OrCAD's converter made them) has
+    Ultiboard's container and signature, and is told apart by its records
+    (kiut.core.libcomp). A LIBCOMP file whose records tell nothing counts
+    as Ultiboard's: reading it reports what is wrong with it."""
     try:
         with open(path, 'rb') as f:
-            head = f.read(len(ULTIBOARD_SIGNATURE))
+            data = f.read()
     except OSError:
         return None
-    if head == ULTIBOARD_SIGNATURE:
-        return 'ultiboard'
-    if head == ULTICAP_SIGNATURE:
+    if data[:len(ULTIBOARD_SIGNATURE)] == ULTIBOARD_SIGNATURE:
+        return 'ulticap' if libcomp.content_kind(data) == libcomp.ULTICAP else 'ultiboard'
+    if data[:len(ULTICAP_SIGNATURE)] == ULTICAP_SIGNATURE:
         return 'ulticap'
     return None
 
@@ -343,6 +347,9 @@ def read_library(path) -> UltiboardLibrary:
             raise LibraryError('this is an Ulticap symbol library, not an Ultiboard one: '
                                'convert it with KIUC')
         raise LibraryError('not an Ultiboard library (no "ULTImate-LIB" signature)')
+    if libcomp.content_kind(data) == libcomp.ULTICAP:
+        raise LibraryError('this is an Ulticap symbol library compiled by LIBCOMP (in the container of '
+                           'an Ultiboard library), not an Ultiboard one: convert it with KIUC')
     if len(data) < _INDEX_AT:
         raise LibraryError('the library ends inside its header')
     slots = int.from_bytes(data[0x10:0x12], 'little')

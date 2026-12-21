@@ -21,7 +21,7 @@ from pathlib import Path
 # imports them from there).
 APP_DIR = Path(__file__).resolve().parent.parent
 
-VERSION = '1.0'
+VERSION = '1.2'
 REPOSITORY = 'https://github.com/Snieffy/ulticap-ultiboard-to-kicad-converter'
 # The About boxes' credit line (the author, 2026-11-03; the README has it in full).
 CREDIT = ("KIUB's original code by the author; KIUC's code, KIUB's further development and KIUT "

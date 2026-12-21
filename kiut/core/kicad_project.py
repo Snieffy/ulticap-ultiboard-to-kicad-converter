@@ -12,6 +12,7 @@ both do alike is here:
 
 - kicad_name: a design, library or shape name as a KiCad library nickname
   or footprint name, so one design gets one nickname in both tables;
+  kicad_symbol_name: a symbol's name as KiCad takes it;
 - lib_table / update_lib_table: an entry added to or replaced in the
   folder's sym-lib-table, fp-lib-table or design-block-lib-table, every
   other entry kept, a file that isn't such a table left alone; lib_source:
@@ -53,16 +54,32 @@ SYM_LIB_TABLE = 'sym-lib-table'
 FP_LIB_TABLE = 'fp-lib-table'
 DESIGN_BLOCK_LIB_TABLE = 'design-block-lib-table'
 
-# What a nickname or footprint name can't hold: KiCad's item separator ':',
-# path separators and what Windows file names refuse.
-_ILLEGAL = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+# KiCad's own lists (common/lib_id.cpp, KiCad 9 and its development code):
+# a library item's name -- a symbol's or a footprint's -- can't hold control
+# characters or : \ < > " (':' separates library and item, the rest are file
+# name characters). A footprint name is a file name (<name>.kicad_mod), so it
+# can't hold / ? | * either (KiCad's footprint name check), nor $ and %
+# (KiCad's development code: ${...} is KiCad's variable syntax, %xx its old
+# escape for refused characters; in a shell or batch file both start a
+# variable). Library nicknames name files too: the footprint rule.
+_ILLEGAL = re.compile(r'[\\/:*?"<>|$%\x00-\x1f]')
+# A symbol name is no file name: KiCad's item list, and '/' (KIUT replaced
+# it before KiCad 9, older KiCad refused it; kept, so names don't change).
+_ILLEGAL_SYMBOL = re.compile(r'[\\/:"<>\x00-\x1f]')
 
 
 def kicad_name(name: str) -> str:
     """A design, library or shape name as a KiCad library nickname or
-    footprint name: every character KiCad or a file name refuses becomes
-    '_'."""
+    footprint name: every character KiCad refuses in a footprint's file
+    name becomes '_'."""
     return _ILLEGAL.sub('_', name) or '_'
+
+
+def kicad_symbol_name(name: str) -> str:
+    """A symbol's name as KiCad takes it: every character KiCad refuses in a
+    library item's name (and '/') becomes '_'. '$', '%', '*', '?' and '|'
+    stay: a symbol name is no file name."""
+    return _ILLEGAL_SYMBOL.sub('_', name) or '_'
 
 
 # A table's kind: its file name, its first token, and what it lists.

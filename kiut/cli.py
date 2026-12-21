@@ -442,7 +442,7 @@ def classify(names: list) -> Inputs:
     if len(kinds) > 1:
         raise InputError('One kind of input per run -- a design (a schematic, with its board), Ulticap '
                  'libraries, a board, or Ultiboard libraries: each becomes a different kind of KiCad '
-                 'output (given: ' + ', '.join(kinds) + ').')
+                 'output (given: ' + '; '.join(_kind_files(k, by_kind[k]) for k in kinds) + ').')
     if not kinds:
         raise InputError('A .TEC is the technology of an Ultiboard library (.LIB, .L55): give the library '
                          'with it.')
@@ -459,6 +459,18 @@ def classify(names: list) -> Inputs:
     if kind in ('libraries', 'board_library'):
         _one_of_each_name(files, kind)
     return Inputs(kind, files, tec[0] if tec else None)
+
+
+_KIND_NAMES = {'schematic': 'schematics', 'utsch': '.UTSCH', 'libraries': 'Ulticap libraries',
+               'board': 'boards', 'board_library': 'Ultiboard libraries'}
+
+
+def _kind_files(kind: str, files: list, shown: int = 3) -> str:
+    """A kind of input and its files, for the one-kind message: which files
+    made the mix (a .LIB is told by its contents, not its name)."""
+    names = [p.name for p in files]
+    more = f' and {len(names) - shown} more' if len(names) > shown else ''
+    return f'{_KIND_NAMES.get(kind, kind)}: {", ".join(names[:shown])}{more}'
 
 
 ONE_TEC = ("One .TEC per run: it is the technology of every library given (a technology split over several "

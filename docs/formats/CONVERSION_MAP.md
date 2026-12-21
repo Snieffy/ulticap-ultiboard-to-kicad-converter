@@ -66,7 +66,7 @@ export defects, symbol names Ulticap V4.91 can't open), KIUC corrects copies of 
 
 | Ulticap item | `.SCH` | `.UTSCH` | KiCad |
 |---|---|---|---|
-| Symbol name | `*S` name, repeated on each `*C` | the shape's name | converted: the library symbol's name, `\` `/` `:` replaced by `_` (a name taken twice gets `_2`); in `.SCH` a space becomes `_` too, corrected in the copies first (`74 00` → `74_00`). A placed symbol refers to `Ulticap:<name>`, a library no table lists: the schematic keeps its embedded symbols (README, "The project libraries") |
+| Symbol name | `*S` name, repeated on each `*C` | the shape's name | converted: the library symbol's name, `\` `/` `:` `<` `>` `"` replaced by `_` (a name taken twice gets `_2`); in `.SCH` a space becomes `_` too, corrected in the copies first (`74 00` → `74_00`). A placed symbol refers to `Ulticap:<name>`, a library no table lists: the schematic keeps its embedded symbols (README, "The project libraries") |
 | Symbol definitions | every `*S` of every sheet, placed or not | the placed parts' shapes | converted: the project library `<name>.kicad_sym`, every definition once; one name defined differently in two `.SCH` sheets: the later one as `<name>_2` |
 | Symbol drawing | `*S` lines, arcs, circles, rectangles, polygons | shape objects | converted: library symbol graphics |
 | Placement, rotation, mirror | `*C` position and code `R` | part position and orientation | converted |
@@ -84,7 +84,7 @@ export defects, symbol names Ulticap V4.91 can't open), KIUC corrects copies of 
 | User attributes, `TEXT`, `TXT` | `<KEYWORD>=<value>` | attributes | kept as `UC_` field; a text drawn inside a single-unit symbol (`TXT`) too, so each placed part shows or hides it; a multi-unit symbol's shown `TXT` labels: converted, plain texts of its units, each gate's at its own position |
 | Attribute defaults of the symbol definition | `*S` attributes | the shape's attributes | converted: Reference prefix, Value and Footprint of the library symbol; every other attribute kept as a `UC_` field of the library symbol, at the definition's position and visibility |
 | Name text on a symbol | `LABELn`, a symbol-level `UT_NETNAME`, a `LABEL`/`WIRELABEL` away from the pins | same keys | converted: plain text at the same place; a hidden one is not carried over (it names no net) |
-| Editor leftovers | `TRANSX`, `TRANSY` (old files) | — | not carried over |
+| OrCAD converter leftovers | `TRANSX`, `TRANSY` (symbols made by `ORCL2UC`) | — | not carried over |
 | Empty attribute with value and tag hidden | any tag | any key | not carried over (nothing to show) |
 | Copy of a symbol text added by V5.72's import of an old design | an extra `*C` entry equal to the `*S` one | an extra attribute equal to the shape's | not carried over (the original design has only the part's own entry; see [SCHEMATICS.md](../SCHEMATICS.md#known-ulticap-v572-export-defects-auto-corrected), "Template copies added by V5.72's import") |
 | Schematic variant shown | — | the visible document variant | converted: the parts with that variant's values, as Ulticap shows them (see "Schematic variants" in [SCHEMATICS.md](../SCHEMATICS.md)) |
@@ -155,7 +155,7 @@ differs:
 | Ulticap item | `.UTLIB` | `.LIB` | KiCad |
 |---|---|---|---|
 | Library | one file | one file | converted: one `.kicad_sym` of the same name, with a log |
-| Symbol name | the device keyword (`PART\SO`) | the symbol's name | converted: the symbol's name, `\` `/` `:` replaced by `_` (`PART_SO`); a name taken twice gets `_2` |
+| Symbol name | the device keyword (`PART\SO`) | the symbol's name | converted: the symbol's name, `\` `/` `:` `<` `>` `"` replaced by `_` (`PART_SO`); a name taken twice gets `_2` |
 | Device | the text of the device attribute (`PART`) | `DEVICE=` attribute | kept as `UC_DEVICE` field (Ulticap's own import of a `.UTLIB` keeps the keyword instead) |
 | Gate types of a non-homogeneous part | one symbol, a gate drawing per type | one symbol per type (`DEV/1`, `DEV/2`) | converted: one symbol, a unit per gate; named `DEV_2` where a `.LIB` also holds a symbol `DEV`, or a `.UTLIB` symbol also a whole-package drawing `DEV` (written as the symbol `DEV`) |
 | Text case | as entered | as entered | converted as stored (V5.72 upper-cases texts when importing a library or placing from it) |

@@ -65,6 +65,20 @@ space instead of the hyphen); they hold schematic symbols, not shapes, and are c
 KIUC, KIUT's schematic converter (see [FILEFORMAT_ULTICAP_LIB.md](FILEFORMAT_ULTICAP_LIB.md) and
 [SCHEMATICS.md](../SCHEMATICS.md)).
 
+**The same container with Ulticap symbols.** The container is `LIBCOMP`'s, ULTImate Technology's
+library compiler that served both programs (V4.21, 1989): compiling `.SCH` symbol text for Ulticap,
+it writes this container too, with the signature `ULTImate-LIB`, each record the text of an Ulticap
+`*S` block. The Ulticap libraries made by OrCAD's converter to Ulticap are such files
+([FILEFORMAT_ULTICAP_LIB.md](FILEFORMAT_ULTICAP_LIB.md#8-libraries-compiled-by-libcomp)). Ultiboard
+lists their names but cannot place one (*Unknown SHAPE name*). The header does not tell them apart;
+the records do: a shape record starts with the DDF text descriptor, **six integers**, a symbol
+record with the symbol's width and height, **two integers** (1,332 shapes in seven Ultiboard
+libraries and 232 symbols in four Ulticap ones, without exception). KIUT goes by the majority of a
+library's first 16 records; a file where no record tells is taken for an Ultiboard library, and
+reading it reports what is wrong. The index size is no test: Ultiboard's libraries examined have an
+index sized to their shapes (18 slots for 15 shapes, 469 for 429), the Ulticap ones 2500 slots, but
+the format does not fix the number.
+
 [↑ Contents](#contents)
 
 ## 2. Technology files
@@ -116,7 +130,8 @@ without a hole (FILEFORMAT_ULTIBOARD_DDF.md, Section 10.4) and must keep doing s
 ## 4. How KIUB converts a library
 
 KIUB reads the library's slots, checks every shape definition and leaves out (and names in the
-log) a slot that does not hold one. It reads the technology from one single-file `.TEC` or a
+log) a slot that does not hold one. A library whose records are Ulticap symbols (§1) is refused
+as such: it is converted as an Ulticap library. It reads the technology from one single-file `.TEC` or a
 multi-file set, checking each file for the role it was given, and converts it to the library's
 units when they differ. Shapes and technology together then form the text of a DDF holding only
 shapes: a header for the library's version, the technology as `*T` records (codes whose values
@@ -129,7 +144,9 @@ board (see [BOARDS.md](../BOARDS.md), "What a conversion writes").
 ## 5. Unknowns
 
 - Header bytes `0x0D`–`0x0E` (a `WORD` that differs from file to file) and `0x0F` (0) are not
-  used by KIUB; their meaning is unknown.
+  used by KIUB; their meaning is unknown. In the eleven libraries examined for §1 (seven
+  Ultiboard, four Ulticap) `0x0D` differs from file to file and `0x0E` is always `0x1A`, the DOS
+  end-of-text character, so a type or version mark is unlikely.
 - `*G` in V5 `.TEC` files is not needed for shapes; its meaning is unknown.
 
 [↑ Contents](#contents)

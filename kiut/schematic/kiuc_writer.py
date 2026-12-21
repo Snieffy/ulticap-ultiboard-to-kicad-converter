@@ -395,8 +395,10 @@ def _esc(s: str) -> str:
 def _build_lib_name_map(symbol_names) -> dict:
     """Map original Ulticap *S symbol names to KiCad-safe LIB_ID names.
 
-    KiCad's LIB_ID grammar treats backslash, '/' and ':' as structural
-    separators (LIBNICKNAME:SYMBOLNAME). A name containing any of these --
+    KiCad refuses some characters in a symbol name: ':' separates library
+    and symbol (LIBNICKNAME:SYMBOLNAME), and \\ < > " are refused too
+    (kicad_project.kicad_symbol_name; '/' is replaced as well). A name
+    containing any of these --
     e.g. a Ulticap part name like 'PART\\SO' -- is rejected by KiCad's
     parser even when the quoted string is correctly escaped, since the
     rejection happens at the LIB_ID-structure level, not the
@@ -409,8 +411,7 @@ def _build_lib_name_map(symbol_names) -> dict:
     Returns a dict mapping every name in symbol_names to its KiCad-safe form.
     Names containing none of the offending characters map to themselves.
     """
-    def _safe(name):
-        return name.replace('\\', '_').replace('/', '_').replace(':', '_')
+    _safe = kicad_project.kicad_symbol_name
 
     names = list(symbol_names)
     # A name that is already safe keeps it: it is taken before any name is
@@ -2227,7 +2228,7 @@ def _nonhom_info(device: str, types: dict, taken: set) -> dict:
     for n, (sn, sym) in sorted(types.items()):
         for k, u in enumerate(type_units[n], 1):
             units[u] = (sn, sym, k, len(type_units[n]))
-    safe = device.replace('\\', '_').replace('/', '_').replace(':', '_')
+    safe = kicad_project.kicad_symbol_name(device)
     lib, i = safe, 2
     while lib in taken:
         lib, i = f'{safe}_{i}', i + 1
@@ -2781,10 +2782,10 @@ def write_project_symbol_library(schematic: Schematic, out_dir, base_name: str) 
     # Renamed as a library conversion renames (kiuc_library.convert_library):
     # a character KiCad's LIB_ID refuses, or a name another symbol took (a
     # non-homogeneous device is named after the device).
-    safe = lambda n: n.replace('\\', '_').replace('/', '_').replace(':', '_')
+    safe = kicad_project.kicad_symbol_name
     for src, kicad in names:
         if src != kicad:
-            why = '\\ / : become _' if kicad == safe(src) else 'its name is taken by another symbol'
+            why = 'characters KiCad refuses become _' if kicad == safe(src) else 'its name is taken by another symbol'
             lines.append(f'Symbol library: {src} written as {kicad} ({why})')
     lines.append(add_to_sym_lib_table(out_dir, base_name))
     return lines

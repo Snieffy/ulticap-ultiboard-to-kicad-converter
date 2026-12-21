@@ -322,7 +322,8 @@ symbols are written as ordinary symbols.
 For a `.UTLIB`:
 
 - **Names:** each KiCad symbol is named after the symbol's device keyword, as Ulticap names it in a
-  design (`PART\SO`). KiCad's symbol names cannot hold `\`, `/` or `:`, so these become `_`
+  design (`PART\SO`). KiCad's symbol names cannot hold `\ : < > "` (nor control characters), and
+  `/` is replaced too, so these become `_`
   (`PART_SO`); the log lists every name changed. A second symbol with a name already taken gets `_2`
   (`_3`, …) and a warning.
 - **Device:** the `UC_DEVICE` field holds the device name the symbol shows (`PART`), which Ulticap's
@@ -340,7 +341,13 @@ For a `.UTLIB`:
 
 For a DOS `.LIB`:
 
-- **Names:** each KiCad symbol keeps the library's name for it, with `\`, `/` and `:` replaced by `_`.
+- **Libraries compiled by LIBCOMP:** the Ulticap libraries made by OrCAD's converter to Ulticap
+  have the container and signature of an Ultiboard library, with Ulticap symbols in it. They are
+  told apart by their contents and converted like any DOS `.LIB`; a record that is not a symbol is
+  left out, and the log names it (see
+  [FILEFORMAT_ULTICAP_LIB.md](formats/FILEFORMAT_ULTICAP_LIB.md#8-libraries-compiled-by-libcomp)).
+- **Names:** each KiCad symbol keeps the library's name for it, with `\ / : < > "` replaced by `_`
+  (`RF<1W>1%` becomes `RF_1W_1%`; `$`, `%` and `&` stay, as KiCad allows them in a symbol name).
 - **Characters and arcs:** texts get the DOS font's characters and arcs are drawn the DOS way, as for
   a DOS design (see [Text characters and fonts](#text-characters-and-fonts)).
 - **Non-homogeneous parts:** a DOS library stores such a part as gate types (`DEV/1`, `DEV/2`). They

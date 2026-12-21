@@ -673,7 +673,9 @@ class _AsciiParser:
         The nearest-distance fallback is retained for symbols where the POE does
         not land exactly on the connection point.
 
-        TRANSX / TRANSY tags are silently discarded — redundant editor artefacts.
+        TRANSX / TRANSY tags are silently discarded -- written by OrCAD's
+        converter to Ulticap (ORCL2UC) into every symbol; meaning unknown,
+        nothing drawn depends on them (FILEFORMAT_ULTICAP_LIB.md §8).
         SIGNAL tags are parsed into signal_pins and excluded from sym_attrs.
         """
         if pins is None:

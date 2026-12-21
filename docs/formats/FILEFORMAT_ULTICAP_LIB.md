@@ -6,10 +6,12 @@ compiled from and with the output of `LIBDECMP`, the DOS library tool that write
 as `.SCH` text. The Windows versions' libraries (`.UTLIB`) are a different format, described in
 [FILEFORMAT_ULTICAP_UTLIB.md](FILEFORMAT_ULTICAP_UTLIB.md).
 Ultiboard for DOS also writes `.LIB` files: shape (footprint) libraries in a different container,
-told apart by the signature `ULTImate-LIB` (with a hyphen, followed by a zero byte) where an Ulticap
+with the signature `ULTImate-LIB` (with a hyphen, followed by a zero byte) where an Ulticap
 library has `ULTImate LIB`. They are described in
 [FILEFORMAT_ULTIBOARD_LIB_TEC.md](FILEFORMAT_ULTIBOARD_LIB_TEC.md), and KIUT converts them as a board input (KIUB, its board
-converter).
+converter). That container holds Ulticap symbols too, in libraries compiled by `LIBCOMP` (as
+OrCAD's converter made them): the signature alone does not tell the two programs apart, the records
+do (§8).
 
 ## Contents
 
@@ -22,7 +24,8 @@ converter).
 5. [String blocks](#5-string-blocks)
 6. [A symbol as `.SCH` text](#6-a-symbol-as-sch-text)
 7. [How KIUC converts a library](#7-how-kiuc-converts-a-library)
-8. [Unknowns and forms never seen](#8-unknowns-and-forms-never-seen)
+8. [Libraries compiled by LIBCOMP](#8-libraries-compiled-by-libcomp)
+9. [Unknowns and forms never seen](#9-unknowns-and-forms-never-seen)
 
 ---
 
@@ -136,7 +139,7 @@ KIUC writes each symbol as the shape definition of §6 and reads it with the cod
 design, so a library symbol becomes the same KiCad symbol as the same symbol in a converted DOS
 design — the DOS characters, the DOS way of drawing arcs and the attribute rules included.
 
-- **Names:** the symbol's name, with `\`, `/` and `:` replaced by `_`.
+- **Names:** the symbol's name, with `\ / : < > "` replaced by `_` (KiCad refuses them in a symbol name).
 - **Non-homogeneous parts:** a device stored as gate types (`DEV/1`, `DEV/2`) becomes one KiCad
   symbol named after the device, with one unit per gate, as in a converted design. Where the library
   also holds a symbol of the device's own name (the whole package in one drawing), the joined symbol
@@ -152,10 +155,49 @@ symbol does not fit the layout above is refused as possibly not a Ulticap librar
 
 [↑ Contents](#contents)
 
-## 8. Unknowns and forms never seen
+## 8. Libraries compiled by LIBCOMP
+
+`LIBCOMP` (V4.21, ULTImate Technology, 1989) is a library compiler that served both programs: it
+reads `ULTIB.SET` or `ULTIC.SET` and compiles DDF shape text for Ultiboard or `.SCH` symbol text for
+Ulticap. Either way it writes the container of an Ultiboard library
+([FILEFORMAT_ULTIBOARD_LIB_TEC.md](FILEFORMAT_ULTIBOARD_LIB_TEC.md#1-library-container)): the
+signature `ULTImate-LIB`, an index of 22-byte slots (name and the record's place), and per slot the
+record **as text** — here the `*S` block of §6 without its `*S<name>` line, with CRLF line ends and a
+closing zero byte. Ulticap for DOS (V4.91 tested) places symbols from such a library; Ultiboard lists
+its names but refuses to place one (*Unknown SHAPE name*), as the records are no shapes.
+
+The Ulticap libraries of this kind examined were made by the OrCAD to Ulticap converter supplied by
+ULTImate Technology: `ORCL2UC` (1990) writes an OrCAD SDT library as `.SCH` symbol text and
+`LIBCOMP` compiles it (the batch file `OUL.BAT` runs the two). Four libraries, 232 symbols: one
+delivered with the converter and three made with it. What they show:
+
+- **Index:** 2500 slots in every one, so the records start at 0xD6EC (0x14 + 2500 × 22); Ultiboard's
+  own libraries examined have an index sized to their shapes. The record of the first slot in use
+  need not come first in the file.
+- **Telling the two apart:** a shape record's first line is the DDF text descriptor, six integers;
+  a symbol record's first line is the symbol's width and height, two integers. All 232 symbols and
+  1,332 shapes of seven Ultiboard libraries follow this without exception. KIUT goes by the majority
+  of a library's first 16 records, so a damaged slot cannot decide it; where no record tells, the
+  file is taken for an Ultiboard library and reading it reports what is wrong.
+- **The block's end:** the `;` that ends the attributes stands at the end of the last attribute
+  line (`… TRANSY=200,150;`), where a `.SCH` file has it on a line of its own. KIUT moves it to its
+  own line before reading, or it would be read as part of the last value (a port's `BI;`).
+- **`TRANSX` and `TRANSY`:** every symbol `ORCL2UC` wrote has both, two values each
+  (`TRANSX=50,100`, `TRANSY=200,150`). A design that uses such a symbol carries them in its `.SCH`,
+  as Ulticap copies a symbol into the design. Their meaning is not known; nothing drawn depends on
+  them, and KIUT leaves them out (FILEFORMAT_ULTICAP_SCH.md §2).
+
+KIUT reads each record as the `*S` block it is, with the code that reads a DOS design, and converts
+the library as in §7. A record that is not a symbol is left out with a warning in the log; the other
+symbols are converted.
+
+[↑ Contents](#contents)
+
+## 9. Unknowns and forms never seen
 
 - The header word at 0x0D and the words at 0x16 and 0x18: meaning unknown, not needed to read a
   library.
 - Libraries written by other compiler versions: not examined.
+- `TRANSX` and `TRANSY` (§8): what their values mean.
 
 [↑ Contents](#contents)

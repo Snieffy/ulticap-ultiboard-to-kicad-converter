@@ -173,7 +173,10 @@ Four sections follow the width/height line, in fixed order:
 
    Within a symbol's attribute block, KIUC gives special handling to:
    - `TRANSX` / `TRANSY`
-     silently discarded as redundant editor artefacts.
+     silently discarded. They come from symbols made by OrCAD's converter to Ulticap
+     (`ORCL2UC`), which writes both into every symbol; a design using such a symbol carries
+     them ([FILEFORMAT_ULTICAP_LIB.md](FILEFORMAT_ULTICAP_LIB.md#8-libraries-compiled-by-libcomp)).
+     Their meaning is not known, and nothing drawn depends on them.
    - `SIGNAL=<net>,<pin#>[,<pin#>...]`
       Parsed separately into a signal-pins list.  
       Not treated as a display attribute.

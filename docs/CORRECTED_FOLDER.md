@@ -206,7 +206,7 @@ The designator fix (`fix_designators`, *Rename designators without converting…
   `Footprints` its `fp-lib-table` (and each library board's own, one folder up), `<name>_lib_KiCad`
   its `fp-lib-table`.
 - **Nickname.** The design's or library's name with every character KiCad or a file name refuses
-  (`\ / : * ? " < > |` and control characters) made `_`.
+  (`\ / : * ? " < > |`, `$`, `%` and control characters) made `_`.
 - **Unlinked.** Each `.kicad_sch` and `.kicad_pcb` embeds the symbols and footprints it uses, and those
   stay the reference. Designs are often never back-annotated, and shapes made in a design are often
   never exported, so a library entry of the same name can differ from what the design uses; KiCad's

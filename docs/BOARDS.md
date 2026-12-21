@@ -348,9 +348,12 @@ the same name without warning. Tying a design to the library is a deliberate ste
 name is what the schematic's Footprint fields hold. Converting again replaces the library's
 footprints of the same name and reports how many; other files in the `.pretty` folder, and other
 libraries in the table, are left as they are; a table not laid out as KiCad writes it is left
-unchanged, and the log says so. KiCad does not allow `\ / : * ? " < > |` in a footprint name: such a
-character becomes `_` in the footprint's name (its value keeps the shape's own name), and the log
-lists the renamed shapes; names that would then differ only in letter case get `_2`, `_3`, …
+unchanged, and the log says so. A footprint name is a file name, and KiCad does not allow
+`\ / : * ? " < > |`, `$` or `%` in it (`$` and `%` start a variable in KiCad's paths, a shell or a
+batch file): such a character becomes `_` in the footprint's name (`$PLCC20` becomes `_PLCC20`; its
+value keeps the shape's own name), and the log lists the renamed shapes; names that would then
+differ only in letter case get `_2`, `_3`, … The schematic's Footprint fields name the same
+footprint.
 
 [↑ Contents](#contents)
 

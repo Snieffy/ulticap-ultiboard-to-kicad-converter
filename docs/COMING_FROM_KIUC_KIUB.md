@@ -1,6 +1,6 @@
 # Coming from KIUC or KIUB
 
-KIUT 1.0 is KIUC (Ulticap schematics to KiCad), KIUB (Ultiboard boards to KiCad) and the KIUC
+KIUT is KIUC (Ulticap schematics to KiCad), KIUB (Ultiboard boards to KiCad) and the KIUC
 Viewer in one program. It converts everything they did; this page lists what works differently
 for someone who used them. New to KIUT? The [README](../README.md) is all you need.
 

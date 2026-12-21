@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from kiut.core import kicad_project
 from kiut.schematic import kiuc_lib
 from kiut.schematic import kiuc_utlib
 from kiut.schematic import kiuc_writer
@@ -70,8 +71,7 @@ class LibraryResult:
     clashes: List[Tuple[str, str]] = field(default_factory=list)
 
 
-def _kicad_safe(name: str) -> str:
-    return name.replace('\\', '_').replace('/', '_').replace(':', '_')
+_kicad_safe = kicad_project.kicad_symbol_name
 
 
 def read_library(path):
@@ -111,7 +111,7 @@ def convert_library(path, out_dir, preamble: Tuple[Tuple[str, str], ...] = ()) -
         res.renamed = [(a, b) for a, b in names if a != b and b == _kicad_safe(a)]
         res.clashes = [(a, b) for a, b in names if a != b and b != _kicad_safe(a)]
         if res.renamed:
-            rep.append((f'Names changed for KiCad (\\ / : become _): {len(res.renamed)}, '
+            rep.append((f'Names changed for KiCad (characters KiCad refuses become _): {len(res.renamed)}, '
                         f'listed in {log_path.name}', 'info'))
         for a, b in res.clashes:
             rep.append((f'Written as {b}: {a} (its name is taken by another symbol of the '
