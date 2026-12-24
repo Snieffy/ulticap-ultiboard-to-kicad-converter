@@ -183,9 +183,16 @@ delivered with the converter and three made with it. What they show:
   line (`… TRANSY=200,150;`), where a `.SCH` file has it on a line of its own. KIUT moves it to its
   own line before reading, or it would be read as part of the last value (a port's `BI;`).
 - **`TRANSX` and `TRANSY`:** every symbol `ORCL2UC` wrote has both, two values each
-  (`TRANSX=50,100`, `TRANSY=200,150`). A design that uses such a symbol carries them in its `.SCH`,
-  as Ulticap copies a symbol into the design. Their meaning is not known; nothing drawn depends on
-  them, and KIUT leaves them out (FILEFORMAT_ULTICAP_SCH.md §2).
+  (`TRANSX=50,100`, `TRANSY=200,150`), on a hidden attribute line. They record where `ORCL2UC`
+  put the OrCAD part's body in Ulticap's coordinates: `TRANSX=<left>,<width>` is the x of the
+  body's left edge and the body's width, `TRANSY=<top>,<height>` the y of its top edge and its
+  height. The width and height are OrCAD's body size (in 0.01") times 5. OrCAD counts from the
+  body's top-left corner with y downwards, so an OrCAD point (x, y) lands at
+  (`TRANSX[0]` + 5x, `TRANSY[0]` − 5y). Checked against the OrCAD originals of three of the
+  libraries (six body sizes), and on all 214 symbols with pins: each of their 1,928 pins lies on
+  the body edge the two tags give, a whole 0.1" step from the top-left corner. A design that
+  uses such a symbol carries the tags in its `.SCH`, as Ulticap copies a symbol into the design.
+  Nothing drawn depends on them, and KIUT leaves them out (FILEFORMAT_ULTICAP_SCH.md §2).
 
 KIUT reads each record as the `*S` block it is, with the code that reads a DOS design, and converts
 the library as in §7. A record that is not a symbol is left out with a warning in the log; the other
@@ -198,6 +205,5 @@ symbols are converted.
 - The header word at 0x0D and the words at 0x16 and 0x18: meaning unknown, not needed to read a
   library.
 - Libraries written by other compiler versions: not examined.
-- `TRANSX` and `TRANSY` (§8): what their values mean.
 
 [↑ Contents](#contents)

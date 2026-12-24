@@ -674,8 +674,9 @@ class _AsciiParser:
         not land exactly on the connection point.
 
         TRANSX / TRANSY tags are silently discarded -- written by OrCAD's
-        converter to Ulticap (ORCL2UC) into every symbol; meaning unknown,
-        nothing drawn depends on them (FILEFORMAT_ULTICAP_LIB.md §8).
+        converter to Ulticap (ORCL2UC) into every symbol: where it put the
+        OrCAD body (TRANSX=left,width; TRANSY=top,height). Nothing drawn
+        depends on them (FILEFORMAT_ULTICAP_LIB.md §8).
         SIGNAL tags are parsed into signal_pins and excluded from sym_attrs.
         """
         if pins is None:
@@ -716,7 +717,7 @@ class _AsciiParser:
 
         for dx, dy, dx_poe, dy_poe, size, colour, vis, tag, val in raw_attrs:
             if tag in ('TRANSX', 'TRANSY'):
-                continue  # discard — redundant, see docstring
+                continue  # discard: ORCL2UC's record of the OrCAD body, see docstring
             if tag == 'SIGNAL':
                 # SIGNAL=VCC,14  or  SIGNAL=GND,1,21
                 parts = [p.strip() for p in val.split(',')]

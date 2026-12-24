@@ -176,7 +176,8 @@ Four sections follow the width/height line, in fixed order:
      silently discarded. They come from symbols made by OrCAD's converter to Ulticap
      (`ORCL2UC`), which writes both into every symbol; a design using such a symbol carries
      them ([FILEFORMAT_ULTICAP_LIB.md](FILEFORMAT_ULTICAP_LIB.md#8-libraries-compiled-by-libcomp)).
-     Their meaning is not known, and nothing drawn depends on them.
+     They record where `ORCL2UC` put the OrCAD part's body: `TRANSX=<left>,<width>`,
+     `TRANSY=<top>,<height>`; nothing drawn depends on them.
    - `SIGNAL=<net>,<pin#>[,<pin#>...]`
       Parsed separately into a signal-pins list.  
       Not treated as a display attribute.
